@@ -30,7 +30,7 @@ const obsidianFile = path.join(app.getPath('appData'), 'obsidian', 'obsidian.jso
 
 const defaults = { clock24: true, position: 'centre', hideFromShare: true, known: {}, toldLimit: null, sessions: {}, notesFolder: null, version: null, shortcut: SHORTCUTS.note[0], askShortcut: SHORTCUTS.ask[0], calendars: {}, hover: true, corner: false, rest: 5, work: null, beat: 0 };
 let store = defaults, win, panel, ring, tray, work = new Work(), mode = 'rest', battery = null, connection = 'free', alerts = 'off', planSetting = 'off', message = '';
-let quitting = false, alertTimer, alertNow = null, waiting = [], unseen = null, pinnedUntil = 0, busy = false, typingIn = null, shortcutOk = {}, firstRun = false, updater = null, updateTold = null;
+let quitting = false, started = false, alertTimer, alertNow = null, waiting = [], unseen = null, pinnedUntil = 0, busy = false, typingIn = null, shortcutOk = {}, firstRun = false, updater = null, updateTold = null;
 const found = { google: null, outlook: null }, calendarInfo = {}, toldMeetings = new Set(), toldTasks = new Set(), claudeWindows = new Map();
 // page: the screen in the open notch. peek: it opened under the mouse and nothing was clicked yet, so it closes when the mouse leaves.
 let page = 'home', selected = null, jobAt = 0, peek = false, outside = 0, lastAct = 0, notice = '', noticeTimer, size = { ...REST }, sizeMode = 'rest', fromPage = null;
@@ -559,6 +559,15 @@ function menu() {
     { label: 'Quit', click: () => app.quit() }
   ]);
 }
+// On Windows, a window gets no more "mouse down" after you choose something in its menu (Electron 45). A fresh page repairs that.
+// The menu always belongs to the notch window, never to the typing window, so your text is safe.
+function freshAfterChoice(list) {
+  for (const item of list.items) {
+    if (item.submenu) { freshAfterChoice(item.submenu); continue; }
+    const click = item.click;
+    item.click = (...more) => { setTimeout(() => { if (!quitting && !win.isDestroyed()) win.reload(); }, 200); return click?.(...more); };
+  }
+}
 function drawTray() { tray?.setContextMenu(menu()); }
 
 function makeWindow(page, options) {
@@ -613,7 +622,8 @@ else {
   app.on('will-quit', () => { globalShortcut.unregisterAll(); talk.running?.stop(); help.job?.stop(); });
 
   ipcMain.on('ready', () => {
-    win.showInactive();
+    if (!started) win.showInactive();
+    started = true;
     send();
     if (store.version !== app.getVersion()) {
       const updated = Boolean(store.version);
@@ -657,8 +667,9 @@ else {
     menu: () => {
       busy = true;
       beforeMenu = foreground.current();
-      const w = PANELS.includes(mode) ? panel : win;
-      menu().popup({ window: w, callback: () => { busy = false; outside = 0; setTimeout(() => { beforeMenu = null; }, 500); } });
+      const list = menu();
+      if (process.platform === 'win32') freshAfterChoice(list);
+      list.popup({ window: win, callback: () => { busy = false; outside = 0; setTimeout(() => { beforeMenu = null; }, 500); } });
     }
   };
   ipcMain.on('act', (_event, { name, value } = {}) => { if (!Object.hasOwn(acts, name)) return; if (name !== 'touch') { peek = false; lastAct = Date.now(); } acts[name](value); });

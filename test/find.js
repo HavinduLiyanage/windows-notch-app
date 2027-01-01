@@ -10,20 +10,6 @@ app.on('web-contents-created', (_event, w) => w.on('input-event', (_e, input) =>
 http.createServer(async (request, answer) => {
   const url = new URL(request.url, 'http://x'), name = url.searchParams.get('name');
   let out = '';
-  const fix = url.searchParams.get('fix'), all = BrowserWindow.getAllWindows(), win = all.find((w) => w.webContents.getTitle() === 'Notch'), panel = all.find((w) => w.webContents.getTitle() === 'Notch panel');
-  if (fix) {
-    const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
-    if (fix === 'focusable') { win.setFocusable(true); win.setFocusable(false); }
-    if (fix === 'enable') { win.setEnabled(false); await wait(50); win.setEnabled(true); }
-    if (fix === 'webfocus') win.webContents.focus();
-    if (fix === 'ignore') { win.setIgnoreMouseEvents(true); await wait(100); win.setIgnoreMouseEvents(false); }
-    if (fix === 'hide') { win.hide(); win.showInactive(); }
-    if (fix === 'hideslow') { win.hide(); await wait(200); win.showInactive(); }
-    if (fix === 'reload') { win.reload(); await wait(1500); }
-    if (fix === 'panelmenu') { panel.showInactive(); require('electron').Menu.buildFromTemplate([{ label: 'One' }, { label: 'Two' }]).popup({ window: panel, callback: () => panel.hide() }); }
-    if (fix === 'winmenu') require('electron').Menu.buildFromTemplate([{ label: 'One' }, { label: 'Two' }]).popup({ window: win });
-    return answer.end('done');
-  }
   if (url.search === '?seen') return answer.end(seen.join('\n') + '\n' + BrowserWindow.getAllWindows().map((w) => `${w.getTitle()} visible ${w.isVisible()} ${JSON.stringify(w.getBounds())}`).join('\n'));
   for (const w of BrowserWindow.getAllWindows()) {
     if (out || !/^Notch( panel)?$/.test(w.webContents.getTitle())) continue;

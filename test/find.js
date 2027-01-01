@@ -4,24 +4,23 @@ const http = require('node:http'), { app, BrowserWindow, ipcMain } = require('el
 const seen = [], note = (text) => { seen.push(`${new Date().toISOString().slice(17, 23)} ${text}`); if (seen.length > 40) seen.shift(); };
 const ignore = BrowserWindow.prototype.setIgnoreMouseEvents;
 BrowserWindow.prototype.setIgnoreMouseEvents = function (on, more) { note(`${this.webContents.getTitle()} lets clicks ${on ? 'pass' : 'in'}`); return ignore.call(this, on, more); };
-let after = -1;
-const top = () => BrowserWindow.getAllWindows().find((w) => w.webContents.getTitle() === 'Notch');
-ipcMain.on('act', (_event, a) => { note(`act ${a?.name}`); if (a?.name === 'closePanel' && after >= 0) setTimeout(() => top().reload(), after); });
-app.on('web-contents-created', (_event, w) => w.on('did-finish-load', () => note(`${w.getTitle()} loaded`)));
+let way = '';
+const named = (t) => BrowserWindow.getAllWindows().find((w) => w.webContents.getTitle() === t), later = (ms, f) => setTimeout(f, ms);
+ipcMain.on('act', (_event, a) => { note(`act ${a?.name}`); if (a?.name !== 'closePanel') return; const w = named('Notch');
+  if (/^reload/.test(way)) later(Number(way.slice(6)), () => w.reload());
+  if (way === 'leave') later(50, () => { w.webContents.sendInputEvent({ type: 'mouseLeave', x: 0, y: 0 }); w.webContents.sendInputEvent({ type: 'mouseMove', x: 300, y: 100 }); });
+  if (way === 'up') later(50, () => w.webContents.sendInputEvent({ type: 'mouseUp', button: 'left', x: 1, y: 1 }));
+  if (way === 'panelup') named('Notch panel').webContents.sendInputEvent({ type: 'mouseLeave', x: 0, y: 0 });
+});
+app.on('web-contents-created', (_event, c) => later(1500, () => { if (c.getTitle() !== 'Notch panel') return; const p = named('Notch panel');
+  p.on('show', () => { if (way === 'hide') named('Notch').hide(); }); p.on('hide', () => { note('panel hidden'); if (way === 'hide') named('Notch').showInactive(); }); }));
 ipcMain.on('size', (_event, a) => note(`size ${a?.mode} ${a?.width}x${a?.height}`));
 app.on('web-contents-created', (_event, w) => w.on('input-event', (_e, input) => { if (/Down|Up|Context/.test(input.type)) note(`${w.getTitle()} ${input.type} ${input.button || ''} ${input.x},${input.y}`); }));
 http.createServer(async (request, answer) => {
   const url = new URL(request.url, 'http://x'), name = url.searchParams.get('name');
   let out = '';
-  const fix = url.searchParams.get('fix');
-  if (fix) {
-    const all = BrowserWindow.getAllWindows(), panel = all.find((w) => w.webContents.getTitle() === 'Notch panel'), { Menu } = require('electron');
-    if (/^after/.test(fix)) after = Number(fix.slice(5));
-    if (fix === 'reload') { top().reload(); await new Promise((ok) => setTimeout(ok, 1500)); }
-    if (fix === 'winmenu') Menu.buildFromTemplate([{ label: 'Plain one' }, { label: 'Two' }]).popup({ window: top() });
-    if (fix === 'panelmenu') { panel.showInactive(); Menu.buildFromTemplate([{ label: 'Plain one' }, { label: 'Two' }]).popup({ window: panel, callback: () => panel.hide() }); }
-    return answer.end('done');
-  }
+  const set = url.searchParams.get('way');
+  if (set !== null) { way = set; if (set === 'cure') { named('Notch').reload(); way = ''; await new Promise((ok) => setTimeout(ok, 1500)); } return answer.end('done'); }
   if (url.search === '?seen') return answer.end(seen.join('\n') + '\n' + BrowserWindow.getAllWindows().map((w) => `${w.getTitle()} visible ${w.isVisible()} ${JSON.stringify(w.getBounds())}`).join('\n'));
   for (const w of BrowserWindow.getAllWindows()) {
     if (out || !/^Notch( panel)?$/.test(w.webContents.getTitle())) continue;

@@ -10,11 +10,13 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      - run: npm test
+      - name: Rules and scripts
+        shell: bash
+        run: mkdir -p out && npm test 2>&1 | tee out/tests.txt
       - run: npx electron-builder --win nsis --x64 --publish never
       - run: npx electron-builder --win nsis --x64 --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=dist-next
       - name: Use the app on this Windows computer

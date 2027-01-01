@@ -37,4 +37,4 @@ Settings and the log are in `%APPDATA%\Notch`. The log is `notch.log`. It can co
 ## For developers
 `npm install`, then `npm start` to run it, `npm test` for the tests, `npm run dist` to make the installer.
 
-To publish a version: change the version in `package.json`, write `CHANGES.md`, and push a tag such as `v2.1.0`. GitHub tests it on Windows, and publishes it only if all tests pass.
+Each push is tested on Windows. To publish a version: change the version in `package.json`, write `CHANGES.md`, and push. Then open **Actions > Notch > Run workflow**. GitHub publishes it only if all tests pass.

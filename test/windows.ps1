@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Continue'
 New-Item -ItemType Directory -Force out | Out-Null
 $report = @(); $failed = 0
 function Say($text) { $script:report += $text; Write-Host $text }
-function Check($name, $ok, $more = '') { if ($ok) { Say "PASS  $name" } else { $script:failed++; Say "FAIL  $name  $more" } }
+function Check($name, $ok, $more = '') { if ($ok) { Say "PASS  $name" } else { $script:failed++; Say "FAIL  $name  $more"; Write-Host "::error::$name  $more" } }
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 Add-Type @"
 using System; using System.Text; using System.Runtime.InteropServices; using System.Collections.Generic;

@@ -1,17 +1,17 @@
-# Every change is tested on a real Windows computer. A version tag (v1.2.3) also publishes the version.
-name: Windows
+# Every change is tested on a real Windows computer.
+# A version is published only when a person clicks "Run workflow" on the Actions page.
+name: Notch
 on:
   push:
     branches: [main]
-    tags: ['v*']
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 jobs:
   test:
+    name: Test on Windows
     runs-on: windows-latest
     timeout-minutes: 30
-    env: { GH_TOKEN: '${{ github.token }}' }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -29,22 +29,45 @@ jobs:
       - name: Use the app on this Windows computer
         shell: powershell
         run: ./test/windows.ps1 *>&1 | Tee-Object out/windows.txt; exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pictures-and-report, path: out, retention-days: 14 }
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: installer
+          retention-days: 3
+          compression-level: 0
+          path: |
+            dist/Notch-Setup-*.exe
+            dist/Notch-Setup-*.exe.blockmap
+            dist/latest.yml
+
+  publish:
+    name: Publish
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env: { GH_TOKEN: '${{ github.token }}' }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - uses: actions/download-artifact@v5
+        with: { name: installer, path: dist }
       - name: Publish the version
-        if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
           version=$(node -p "require('./package.json').version")
-          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "The tag is not the version in package.json"; exit 1; }
-          gh release create "$GITHUB_REF_NAME" --title "Notch $version" --notes-file CHANGES.md dist/Notch-Setup-$version.exe dist/Notch-Setup-$version.exe.blockmap dist/latest.yml
-      - name: An old version finds it on GitHub
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: powershell
-        run: |
-          bash -c "npx electron-builder --win nsis --x64 --publish never -c.extraMetadata.version=0.0.1 -c.directories.output=dist-old > out/build-old.txt 2>&1"
-          ./test/windows-github.ps1 *>&1 | Tee-Object out/github.txt; exit $LASTEXITCODE
-      - name: After a problem, keep the pictures and the report
-        if: failure()
+          if gh release view "v$version" >/dev/null 2>&1; then echo "::error::Version $version is already published. Change the version in package.json first."; exit 1; fi
+          gh release create "v$version" --target "$GITHUB_SHA" --latest --title "Notch $version" --notes-file CHANGES.md "dist/Notch-Setup-$version.exe" "dist/Notch-Setup-$version.exe.blockmap" dist/latest.yml
+      - name: An old version finds it on GitHub and updates
         shell: bash
         run: |
-          gh release delete windows-test --yes --cleanup-tag || true
-          gh release create windows-test --prerelease --title "Windows test" --notes "Results from a failed automatic test. Not for installing." out/*
+          mkdir -p out
+          npx electron-builder --win nsis --x64 --publish never -c.extraMetadata.version=0.0.1 -c.directories.output=dist-old
+          powershell -NoProfile -ExecutionPolicy Bypass -File test/windows-github.ps1

@@ -104,9 +104,19 @@ $inbox = Get-Content "$vault\Inbox.md" -Raw -ErrorAction SilentlyContinue; $type
 Check 'note is saved' ($inbox -match '^- \d{4}-\d\d-\d\d \d\d:\d\d An idea from the test') $inbox
 Check 'typing continues in the editor' ($typed -eq 'before after') $typed
 # The same from the button
-Mouse $mid 10; Start-Sleep 2; Mouse ($mid + 130) 166 -click; Start-Sleep 2; Shot '11-note-button'
+Mouse $mid 10; Start-Sleep 2; Mouse ($mid - 150) 223 -click; Start-Sleep 2; Shot '11-note-button'
 [System.Windows.Forms.SendKeys]::SendWait('two{ESC}'); Start-Sleep 2
 Check 'Esc closes the note and the editor has the keyboard' ([W]::GetForegroundWindow() -eq $editor) ([W]::Title([W]::GetForegroundWindow()))
+
+# The real Claude Code is installed here but not signed in. So it must start, accept the options, and say that it needs a login.
+$claude = (Get-Command claude -ErrorAction SilentlyContinue).Source; Say "Claude Code: $claude $(& claude --version 2>$null)"
+Keys @(0x11, 0x12, 0x41); Start-Sleep 2; Shot '12-ask'
+[System.Windows.Forms.SendKeys]::SendWait('Hello{ENTER}'); $said = Until 90 { (Get-Content "$data\notch.log" -Raw) -match 'ask: ' }; Start-Sleep 2; Shot '13-ask-real'
+$line = (Get-Content "$data\notch.log" | Select-String 'ask: ' | Select-Object -Last 1).Line; Say $line
+Check 'the real Claude Code starts and accepts the options' ($said -and $line -match 'code \d+ success') $line
+[System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 2
+Check 'the keyboard goes back after Ask' ([W]::GetForegroundWindow() -eq $editor) ([W]::Title([W]::GetForegroundWindow()))
+Check 'a question from the notch makes no alert of its own' (-not (Get-ChildItem "$data\events" -Filter *.json -ErrorAction SilentlyContinue))
 
 # Hidden when you share the screen
 Get-Process Notch | Stop-Process -Force; Start-Sleep 2
@@ -115,7 +125,7 @@ $server = Start-Process node -PassThru -WindowStyle Hidden -ArgumentList 'test/s
 Start-Process $app; Until 40 { (NotchWindows).Count -ge 1 } | Out-Null; Start-Sleep 4
 $a = [uint32]0; $all = @(NotchWindows | ForEach-Object { [W]::GetWindowDisplayAffinity($_, [ref]$a) | Out-Null; $a })
 Say "capture setting of the windows: $($all -join ', ') (17 means hidden)"
-Check 'hidden from screen capture' ($all -contains 17); Shot '12-hidden'
+Check 'hidden from screen capture' ($all -contains 17); Shot '14-hidden'
 
 # A real update from one version to the next
 $ready = Until 150 { (Get-Content "$data\notch.log" -Raw) -match 'update 99.0.0 is ready' }
@@ -132,6 +142,24 @@ Start-Process $un.FullName -ArgumentList '/S' -Wait; Until 60 { -not (Test-Path 
 Check 'uninstalls' (-not (Test-Path $app))
 $after = (Get-Content $settings -Raw | ConvertFrom-Json | ConvertTo-Json -Compress -Depth 8)
 Check 'Claude Code settings are as before' ($after -eq $before) $after
+
+# Calendars and answers, with example data instead of the real services
+$env:NOTCH_OUT = "$PWD\out"; $env:PATH = "$PWD\test\fake;$env:PATH"; $log3 = "$PWD\out\example\notch.log"
+Start-Process node_modules\electron\dist\electron.exe -ArgumentList 'test/example.js'
+Until 40 { (Get-Content $log3 -Raw -ErrorAction SilentlyContinue) -match 'start' } | Out-Null; Start-Sleep 5
+Mouse $mid 10; Start-Sleep 2; Mouse ($mid - 160) 166 -click; Start-Sleep 2
+Set-Clipboard 'https://calendar.google.com/calendar/ical/me/private-abc123/basic.ics'; [System.Windows.Forms.SendKeys]::SendWait('^v{ENTER}'); Start-Sleep 2
+Mouse ($mid - 20) 149 -click; Set-Clipboard 'https://outlook.office365.com/owa/calendar/a/b/calendar.ics'; [System.Windows.Forms.SendKeys]::SendWait('^v{ENTER}'); Start-Sleep 2; Shot '15-calendars'
+$l = Get-Content $log3 -Raw; Check 'both calendars connect' ($l -match 'google: connected' -and $l -match 'outlook: connected') $l
+$kept = Get-Content out\example\settings.json -Raw; Check 'the private links are encrypted' ($kept -match '"google"' -and $kept -notmatch 'private-abc123|office365' -and $l -notmatch 'private-abc123|office365')
+[System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1; Mouse $mid 10; Start-Sleep 2; Shot '16-meeting'; Mouse ($mid - 41) 167 -click; Start-Sleep 1
+Check 'Join opens the meeting' ((Get-Content out\opened.txt -Raw -ErrorAction SilentlyContinue) -match 'teams.microsoft.com/l/meetup-join') (Get-Content out\opened.txt -Raw -ErrorAction SilentlyContinue)
+Mouse $mid 500; Start-Sleep 40; Shot '17-meeting-alert'; Check 'meeting alert shows' (Dark ($mid - 205) 60); Start-Sleep 22
+Mouse $mid 500 -click; Keys @(0x11, 0x12, 0x41); Start-Sleep 2; [System.Windows.Forms.SendKeys]::SendWait('What is a hook?{ENTER}'); Start-Sleep 6; Shot '18-answer'
+Mouse ($mid - 157) 182 -click; $term = Until 20 { Test-Path out\terminal.txt }
+Check 'Open in terminal continues the talk' ($term -and (Get-Content out\terminal.txt -Raw) -match '^--resume 0f8fad5b-d9cb-469f-a165-70867728950e\s*$') (Get-Content out\terminal.txt -Raw -ErrorAction SilentlyContinue)
+Get-Process electron -ErrorAction SilentlyContinue | Stop-Process -Force
+Say '--- example log'; Get-Content $log3 | ForEach-Object { Say $_ }; Remove-Item out\example -Recurse -Force -ErrorAction SilentlyContinue
 
 Say '--- notch.log'; Get-Content "$data\notch.log" -ErrorAction SilentlyContinue | ForEach-Object { Say $_ }
 $form | Stop-Process -Force -ErrorAction SilentlyContinue

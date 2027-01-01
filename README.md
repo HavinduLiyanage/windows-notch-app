@@ -1,6 +1,6 @@
 # Notch for Windows
 
-A small notch at the top of the screen: time, Claude usage, Claude alerts, battery and quick notes.
+A small notch at the top of the screen: time, Claude usage and alerts, next meeting, battery, quick notes and Ask Claude.
 
 ## Install
 1. Download `Notch-Setup` from the [newest release](https://github.com/HavinduLiyanage/windows-notch-app/releases/latest) and double-click it.
@@ -12,7 +12,7 @@ A small notch at the top of the screen: time, Claude usage, Claude alerts, batte
 Notch looks for a new version when it starts and every 4 hours. It downloads it and shows **Update ready**. Click **Restart**. To look immediately, right-click the open notch and choose **Check for updates**.
 
 ## Your data
-Your settings, usage numbers, Claude Code activity and notes stay on your computer. Notch sends them nowhere. It uses the internet only to get new versions from this GitHub page.
+Your settings, usage numbers, Claude Code activity and notes stay on your computer. Notch uses the internet to read the calendars that you connect, and to get new versions from this GitHub page. Your questions go to Claude through Claude Code. The calendar links are encrypted.
 
 ## Claude alerts
 - **Claude needs you** (yellow): Claude waits for your permission or your answer. A permission alert comes about 6 seconds after the question.
@@ -24,6 +24,17 @@ Alerts add hooks (small commands that Claude Code runs) to `.claude\settings.jso
 
 ## Quick note
 Press **Ctrl + Alt + N**, type, press Enter. The note goes to the end of `Inbox.md` in your Obsidian vault, with the date and time. Notch only adds lines to this file. You can change the folder and the shortcut in the settings.
+
+## Next meeting
+Open the notch and click **Connect your calendars**. Later, right-click the open notch and choose **Calendars**.
+
+- **Google:** on a computer, open Google Calendar > Settings > your calendar > Integrate calendar. Copy the **Secret address in iCal format**.
+- **Outlook:** in Outlook on the web, open Settings > Calendar > Shared calendars > Publish a calendar. Choose the details that you want, click Publish, and copy the **ICS** link. If you do not see this, your organization does not allow it. For a work calendar, check that your company permits it: anyone who has the link can see the calendar.
+
+Notch reads the calendars every 5 minutes. All-day events, free time, and cancelled and declined meetings do not show.
+
+## Ask Claude
+Press **Ctrl + Alt + A**. Notch gives your question to Claude Code on this computer, so it uses your Claude plan. Here Claude can search the web, but it cannot open or change your files. **Open in terminal** continues the talk in Claude Code.
 
 ## Settings
 Open the notch and right-click it, or right-click the Notch icon near the Windows clock.

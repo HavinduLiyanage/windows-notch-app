@@ -47,9 +47,12 @@
         </div>
       </div>
       <div class="row">
+        <div id="meeting" class="tile" hidden><div><b id="meetingTitle"></b><p id="meetingText"></p></div><button id="join" type="button" hidden>Join</button></div>
+        <button id="calendars" class="tile" type="button"><div><b>Connect your calendars</b><p>Google and Outlook</p></div></button>
         <div id="task" class="tile"><i id="taskDot"></i><div><b id="taskTitle"></b><p id="taskText"></p></div></div>
         <button id="alertsOn" class="tile" type="button" hidden><div><b>Turn on Claude alerts</b><p>Know when Claude needs you</p></div></button>
-        <button id="noteOpen" class="tile" type="button"><b>Quick note</b><span id="shortcut"></span></button>
+        <button id="noteOpen" class="tile short" type="button"><b>Quick note</b><span id="shortcut"></span></button>
+        <button id="askOpen" class="tile short main" type="button"><b>Ask Claude</b><span id="askShortcut"></span></button>
       </div>
       <div class="foot"><span id="foot"></span><span id="hint">Right-click for settings</span><button id="updateNow" type="button" hidden></button></div>
     </div>

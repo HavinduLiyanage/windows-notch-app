@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, Tray, ipcMain, screen, nativeImage, powerMonitor, globalShortcut, dialog } = require('electron');
+const { app, BrowserWindow, Menu, Tray, ipcMain, screen, nativeImage, powerMonitor, globalShortcut, dialog, shell, clipboard, safeStorage, session: sessions } = require('electron');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -8,12 +8,16 @@ const activity = require('./activity');
 const notes = require('./notes');
 const foreground = require('./foreground');
 const updates = require('./updates');
+const calendar = require('./calendar');
+const claudeAsk = require('./ask');
 const { inside, Hover, BatteryAlert, limitAlert, windowX } = require('./rules');
 
-const WIN = { width: 680, height: 264 };
-const SIZES = { rest: [188, 32], open: [620, 238], alert: [440, 72], note: [620, 160] };
-const ALERT_TIME = { needs: 10000, done: 6000, limit: 8000, battery: 8000, update: 12000, updated: 6000 };
-const SHORTCUTS = ['Ctrl+Alt+N', 'Ctrl+Alt+J'];
+const WIN = { width: 680, height: 316 };
+const SIZES = { rest: [188, 32], open: [620, 290], alert: [440, 72], note: [620, 160], ask: [620, 168], calendar: [620, 270] };
+const PANELS = ['note', 'ask', 'calendar'];
+const ALERT_TIME = { needs: 10000, done: 6000, limit: 8000, battery: 8000, update: 12000, updated: 6000, meeting: 20000, answer: 10000 };
+const SHORTCUTS = { note: ['Ctrl+Alt+N', 'Ctrl+Alt+J'], ask: ['Ctrl+Alt+A', 'Ctrl+Alt+K'] };
+const HELP = { google: 'https://support.google.com/calendar/answer/37648', outlook: 'https://support.microsoft.com/office/share-your-calendar-in-outlook-com-or-outlook-on-the-web-7ecef8ae-139c-40d9-bae2-a23977ee58d5' };
 
 app.commandLine.appendSwitch('disable-component-update');
 const dir = app.getPath('userData');
@@ -21,9 +25,11 @@ const file = (name) => path.join(dir, name);
 const claudeSettings = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'settings.json');
 const obsidianFile = path.join(app.getPath('appData'), 'obsidian', 'obsidian.json');
 
-const defaults = { clock24: true, position: 'centre', hideFromShare: true, known: {}, toldLimit: null, sessions: {}, notesFolder: null, version: null, shortcut: SHORTCUTS[0] };
-let store = defaults, win, noteWin, tray, mode = 'rest', battery = null, connection = 'free', alerts = 'off', message = '';
-let quitting = false, alertTimer, alertNow = null, waiting = [], unseen = null, pinnedUntil = 0, busy = false, typingIn = null, shortcutOk = false, firstRun = false, updater = null, updateTold = null;
+const defaults = { clock24: true, position: 'centre', hideFromShare: true, known: {}, toldLimit: null, sessions: {}, notesFolder: null, version: null, shortcut: SHORTCUTS.note[0], askShortcut: SHORTCUTS.ask[0], calendars: {} };
+let store = defaults, win, panel, tray, mode = 'rest', battery = null, connection = 'free', alerts = 'off', message = '';
+let quitting = false, alertTimer, alertNow = null, waiting = [], unseen = null, pinnedUntil = 0, busy = false, typingIn = null, shortcutOk = {}, firstRun = false, updater = null, updateTold = null;
+const meetings = { google: null, outlook: null }, calendarInfo = {}, toldMeetings = new Set();
+let talk = { question: '', answer: '', ok: true, session: null, running: null, since: 0 };
 const hover = new Hover(), batteryAlert = new BatteryAlert();
 
 function log(text) {
@@ -63,22 +69,26 @@ function send() {
   const state = {
     mode, clock24: store.clock24, battery, connection, alerts, message, task, alert: alertNow,
     dot: task?.state === 'needs' ? 'needs' : unseen,
-    shortcut: shortcutOk ? store.shortcut.replaceAll('+', ' + ') : '',
+    shortcut: shortcutOk.note ? store.shortcut.replaceAll('+', ' + ') : '', askShortcut: shortcutOk.ask ? store.askShortcut.replaceAll('+', ' + ') : '',
+    meeting: calendar.next(calendar.join([meetings.google || [], meetings.outlook || []]), Date.now()),
+    calendars: Object.fromEntries(Object.keys(calendar.SOURCES).map((id) => [id, { connected: Boolean(store.calendars[id]), ...calendarInfo[id] }])),
+    talk: { question: talk.question, answer: talk.answer, ok: talk.ok, running: Boolean(talk.running), since: talk.since, canContinue: Boolean(talk.session) },
     notes: store.notesFolder ? { file: notes.FILE, folder: path.basename(store.notesFolder) } : null,
     update: updater && { ...updater.info }, version: app.getVersion(),
     usage: usage.view(store.known, Date.now() / 1000)
   };
-  for (const w of [win, noteWin]) if (w && !w.isDestroyed()) w.webContents.send('state', state);
+  for (const w of [win, panel]) if (w && !w.isDestroyed()) w.webContents.send('state', state);
 }
 
 function setMode(next) {
   if (mode === next) return;
   const last = mode;
   mode = next;
-  if (last === 'note') hideNote();
+  if (PANELS.includes(last) && !PANELS.includes(mode)) hidePanel();
   if (last === 'alert') { clearTimeout(alertTimer); alertNow = null; }
   // When the notch is small, clicks go to the app behind it.
-  win.setIgnoreMouseEvents(mode === 'rest' || mode === 'note');
+  win.setIgnoreMouseEvents(mode === 'rest' || PANELS.includes(mode));
+  if (PANELS.includes(mode)) place();
   if (mode === 'open') unseen = null;
   else message = '';
   send();
@@ -98,6 +108,8 @@ function addAlert(alert) {
 }
 function nextAlert() {
   if (mode !== 'rest' || !waiting.length || !win.isVisible()) return send();
+  waiting = waiting.filter((w) => w.kind !== 'meeting' || w.start > Date.now() - 10 * 60000);
+  if (!waiting.length) return send();
   waiting.sort((a, b) => Number(b.kind === 'needs') - Number(a.kind === 'needs'));
   alertNow = waiting.shift();
   setMode('alert');
@@ -122,11 +134,11 @@ function place() {
   const area = screen.getPrimaryDisplay().bounds;
   const box = { x: windowX(area, WIN.width, store.position), y: area.y, ...WIN };
   win.setBounds(box);
-  noteWin?.setBounds({ ...box, height: SIZES.note[1] + 12 });
+  panel?.setBounds({ ...box, height: (SIZES[PANELS.includes(mode) ? mode : 'note'])[1] + 12 });
 }
 function watchMouse() {
   if (!win || win.isDestroyed() || !win.isVisible() || busy) return;
-  if (mode === 'alert' || mode === 'note') return; // they stay still, so you can click and type
+  if (mode === 'alert' || PANELS.includes(mode)) return; // they stay still, so you can click and type
   const over = inside(screen.getCursorScreenPoint(), notchBox());
   if (mode === 'open' && !over && Date.now() < pinnedUntil) return;
   const open = hover.next(mode === 'open', over, Date.now());
@@ -229,29 +241,30 @@ function findNotesFolder() {
   store.notesFolder = notes.vaults(obsidianFile)[0] || null;
   if (store.notesFolder) save();
 }
-// The note has its own window, because the notch itself must never take the keyboard from your app.
-function openNote() {
-  if (busy || mode === 'note') return;
-  typingIn = foreground.current();
+// The boxes where you type have their own window, because the notch itself must never take the keyboard from your app.
+function openPanel(name) {
+  if (busy || mode === name) return;
+  if (!PANELS.includes(mode)) typingIn = foreground.current();
   if (!win.isVisible()) win.showInactive();
-  findNotesFolder();
-  setMode('note');
-  noteWin.show();
-  noteWin.moveTop();
-  noteWin.focus();
+  if (name === 'note') findNotesFolder();
+  setMode(name);
+  panel.show();
+  panel.moveTop();
+  panel.focus();
   drawTray();
 }
-function hideNote() {
+function hidePanel() {
   // If you clicked another app, that app already has the keyboard.
-  if (noteWin.isFocused() && !foreground.back(typingIn) && process.platform === 'win32') noteWin.blur();
-  noteWin.hide();
+  if (panel.isFocused() && !foreground.back(typingIn) && process.platform === 'win32') panel.blur();
+  panel.hide();
   typingIn = null;
 }
-function toggleNote() { mode === 'note' ? setMode('rest') : openNote(); }
+const openNote = () => openPanel('note');
+const toggle = (name) => (mode === name ? setMode('rest') : openPanel(name));
 function saveNote(text) {
   let ok = false;
   try { ok = notes.add(store.notesFolder, text); } catch (error) { log('note: ' + error.message); }
-  noteWin.webContents.send('note-result', ok);
+  panel.webContents.send('note-result', ok);
   if (ok) setTimeout(() => { if (mode === 'note') setMode('rest'); }, 1100);
 }
 async function chooseFolder() {
@@ -261,14 +274,106 @@ async function chooseFolder() {
     if (!result.canceled && result.filePaths[0]) { store.notesFolder = result.filePaths[0]; save(); }
   } finally { busy = false; }
   send(); drawTray();
-  if (mode === 'note') noteWin.focus();
+  if (PANELS.includes(mode)) panel.focus();
 }
-function setShortcut() {
+function setShortcuts() {
   globalShortcut.unregisterAll();
-  shortcutOk = false;
-  if (!store.shortcut) return;
-  try { shortcutOk = globalShortcut.register(store.shortcut, toggleNote); } catch (error) { log('shortcut: ' + error.message); }
-  if (!shortcutOk) log(`shortcut ${store.shortcut} is used by another app`);
+  shortcutOk = {};
+  for (const [name, keys] of [['note', store.shortcut], ['ask', store.askShortcut]]) {
+    if (!keys) continue;
+    try { shortcutOk[name] = globalShortcut.register(keys, () => toggle(name)); } catch (error) { log('shortcut: ' + error.message); }
+    if (!shortcutOk[name]) log(`shortcut ${keys} is used by another app`);
+  }
+}
+
+// ---- Calendars. The links are private, so they are encrypted on this computer and never go to the log.
+async function readCalendar(id, link) {
+  const net = sessions.fromPartition('calendars');
+  const response = await net.fetch(link, { signal: AbortSignal.timeout(30000), cache: 'no-store', credentials: 'omit' });
+  if (!response.ok) throw new Error(response.status === 404 || response.status === 403 ? 'link' : 'code ' + response.status);
+  const text = await response.text();
+  if (text.length > 40e6) throw new Error('too big');
+  const now = Date.now();
+  return calendar.meetings(text, { from: now - 3600000, to: now + 8 * 86400000, me: id === 'google' ? calendar.ownerOf(link) : '' });
+}
+const why = (error) => (error.message === 'link' ? 'The link does not work. Copy it again.' : error.message === 'not a calendar' ? 'This link has no calendar.' : 'Could not read it. Check the internet connection.');
+async function readCalendars() {
+  for (const id of Object.keys(calendar.SOURCES)) {
+    if (!store.calendars[id]) continue;
+    try {
+      const { result } = await safeStorage.decryptStringAsync(Buffer.from(store.calendars[id], 'base64'));
+      const found = await readCalendar(id, result);
+      if (!store.calendars[id]) continue; // removed while it was loading
+      meetings[id] = found;
+      calendarInfo[id] = { count: found.length, readAt: Date.now() };
+    } catch (error) {
+      if (!calendarInfo[id]?.problem) log(`calendar ${id}: ${/^(link|not a calendar|too big|code \d+)$/.test(error.message) ? error.message : error.name}`);
+      calendarInfo[id] = { ...calendarInfo[id], problem: why(error) };
+    }
+  }
+  send();
+  meetingAlert();
+}
+async function connectCalendar(id, text) {
+  if (!calendar.SOURCES[id]) return;
+  const link = calendar.cleanLink(id, text);
+  if (!link) { calendarInfo[id] = { problem: `This is not a ${calendar.SOURCES[id].name} calendar link. It must end with .ics` }; return send(); }
+  calendarInfo[id] = { loading: true }; send();
+  try {
+    const found = await readCalendar(id, link);
+    store.calendars = { ...store.calendars, [id]: (await safeStorage.encryptStringAsync(link)).toString('base64') };
+    meetings[id] = found;
+    calendarInfo[id] = { count: found.length, readAt: Date.now() };
+    save(); log(`calendar ${id}: connected`);
+  } catch (error) { calendarInfo[id] = { problem: why(error) }; log(`calendar ${id}: not connected, ${error.name}`); }
+  send(); meetingAlert();
+}
+function removeCalendar(id) {
+  if (!calendar.SOURCES[id]) return;
+  store.calendars = { ...store.calendars }; delete store.calendars[id];
+  meetings[id] = null; calendarInfo[id] = {};
+  save(); send();
+}
+function meetingAlert() {
+  const list = calendar.join([meetings.google || [], meetings.outlook || []]), m = calendar.soon(list, toldMeetings, Date.now());
+  if (!m) return;
+  toldMeetings.add(`${m.start}|${m.title}`);
+  addAlert({ kind: 'meeting', title: m.title, start: m.start, join: m.join });
+}
+function joinMeeting(link) {
+  if (!calendar.isJoin(link)) return;
+  shell.openExternal(link);
+  setMode('rest');
+}
+
+// ---- Ask Claude
+const askFolder = () => file('ask');
+async function ask(question) {
+  question = String(question).trim().slice(0, 20000);
+  if (!question || talk.running) return;
+  const job = claudeAsk.ask(question, { session: talk.session, folder: askFolder() });
+  talk = { ...talk, question, answer: '', ok: true, running: job, since: Date.now() };
+  send();
+  const result = await job.answer;
+  if (talk.running !== job) return;
+  talk.running = null;
+  if (result.stopped) talk.answer = 'Stopped.';
+  else Object.assign(talk, { answer: result.text, ok: result.ok, session: result.session || talk.session });
+  if (!result.ok && !result.stopped) log('ask: ' + (result.log || 'no answer'));
+  send();
+  if (mode !== 'ask' && !result.stopped) addAlert({ kind: 'answer', question, ok: result.ok });
+}
+function newTalk() {
+  const { running } = talk;
+  talk = { question: '', answer: '', ok: true, session: null, running: null, since: 0 };
+  running?.stop();
+  send();
+}
+function askHeight(height) {
+  const next = Math.round(Math.min(480, Math.max(168, Number(height) || 168)));
+  if (SIZES.ask[1] === next) return;
+  SIZES.ask = [620, next];
+  if (mode === 'ask') place();
 }
 
 // ---- Updates
@@ -288,20 +393,22 @@ function checkNow() {
 const canAutoStart = () => process.platform === 'win32' && app.isPackaged;
 
 function menu() {
-  const change = (values) => { Object.assign(store, values); save(); place(); for (const w of [win, noteWin]) w.setContentProtection(store.hideFromShare); send(); drawTray(); };
+  const change = (values) => { Object.assign(store, values); save(); place(); for (const w of [win, panel]) w.setContentProtection(store.hideFromShare); send(); drawTray(); };
   const folders = [...new Set([...notes.vaults(obsidianFile), store.notesFolder].filter(Boolean))];
   return Menu.buildFromTemplate([
     connection === 'connected' ? { label: 'Disconnect Claude Code', click: disconnect } : { label: 'Connect Claude Code', click: connect },
     { label: 'Claude alerts', type: 'checkbox', checked: alerts === 'on', click: () => (alerts === 'on' ? alertsOff() : alertsOn()) },
     { type: 'separator' },
+    { label: 'Ask Claude', click: () => openPanel('ask') },
     { label: 'Quick note', click: openNote },
+    { label: 'Calendars...', click: () => openPanel('calendar') },
     { label: 'Save notes in', submenu: [
       ...folders.map((folder) => ({ label: path.basename(folder).replaceAll('&', '&&'), sublabel: folder, type: 'radio', checked: store.notesFolder === folder, click: () => change({ notesFolder: folder }) })),
       { type: 'separator' },
       { label: 'Another folder...', click: chooseFolder }] },
-    { label: 'Note shortcut', submenu: [...SHORTCUTS, null].map((keys) => ({
-      label: keys ? keys + (keys === store.shortcut && !shortcutOk ? ' (used by another app)' : '') : 'None', type: 'radio', checked: store.shortcut === keys,
-      click: () => { store.shortcut = keys; setShortcut(); change({}); } })) },
+    ...[['Note shortcut', 'note', 'shortcut'], ['Ask shortcut', 'ask', 'askShortcut']].map(([label, name, key]) => ({ label, submenu: [...SHORTCUTS[name], null].map((keys) => ({
+      label: keys ? keys + (keys === store[key] && !shortcutOk[name] ? ' (used by another app)' : '') : 'None', type: 'radio', checked: store[key] === keys,
+      click: () => { store[key] = keys; setShortcuts(); change({}); } })) })),
     { type: 'separator' },
     { label: 'Position', submenu: ['left', 'centre', 'right'].map((p) => ({
       label: p[0].toUpperCase() + p.slice(1), type: 'radio', checked: store.position === p, click: () => change({ position: p }) })) },
@@ -343,10 +450,11 @@ function makeWindow(page, options) {
 function create() {
   win = makeWindow('index.html', { focusable: false });
   win.setIgnoreMouseEvents(true);
-  noteWin = makeWindow('note.html', { height: SIZES.note[1] + 12 });
+  panel = makeWindow('panel.html', { height: SIZES.note[1] + 12 });
   // You clicked another app. The text stays in the box for next time.
-  noteWin.on('blur', () => { if (mode === 'note' && noteWin.isVisible() && !busy) setMode('rest'); });
-  noteWin.on('close', (event) => { if (!quitting) { event.preventDefault(); setMode('rest'); } });
+  // The calendar box stays open, because you copy the links from the browser.
+  panel.on('blur', () => { if (PANELS.includes(mode) && mode !== 'calendar' && panel.isVisible() && !busy) setMode('rest'); });
+  panel.on('close', (event) => { if (!quitting) { event.preventDefault(); setMode('rest'); } });
   place();
 }
 
@@ -361,7 +469,7 @@ else {
   app.on('second-instance', () => { if (win) { win.showInactive(); pinnedUntil = Date.now() + 4000; setMode('open'); drawTray(); } });
   app.on('window-all-closed', () => app.quit());
   app.on('before-quit', () => { quitting = true; });
-  app.on('will-quit', () => globalShortcut.unregisterAll());
+  app.on('will-quit', () => { globalShortcut.unregisterAll(); talk.running?.stop(); });
 
   ipcMain.on('ready', () => {
     win.showInactive();
@@ -384,7 +492,18 @@ else {
   ipcMain.on('close-alert', () => setMode('rest'));
   ipcMain.on('install-update', () => updater?.install());
   ipcMain.on('open-note', openNote);
-  ipcMain.on('close-note', () => { if (mode === 'note') setMode('rest'); });
+  ipcMain.on('close-panel', () => { if (PANELS.includes(mode)) setMode('rest'); });
+  ipcMain.on('open-panel', (_event, name) => { if (PANELS.includes(name)) openPanel(name); });
+  ipcMain.on('ask', (_event, text) => ask(text));
+  ipcMain.on('ask-stop', () => talk.running?.stop());
+  ipcMain.on('ask-new', newTalk);
+  ipcMain.on('ask-height', (_event, height) => askHeight(height));
+  ipcMain.on('ask-copy', () => clipboard.writeText(talk.answer));
+  ipcMain.on('ask-terminal', async () => { if (await claudeAsk.terminal(talk.session, app.getPath('home'))) setMode('rest'); });
+  ipcMain.on('calendar-connect', (_event, { id, link }) => connectCalendar(id, link));
+  ipcMain.on('calendar-remove', (_event, id) => removeCalendar(id));
+  ipcMain.on('calendar-help', (_event, id) => { if (HELP[id]) shell.openExternal(HELP[id]); });
+  ipcMain.on('join', (_event, link) => joinMeeting(link));
   ipcMain.on('save-note', (_event, text) => saveNote(String(text).slice(0, 4000)));
   ipcMain.on('choose-folder', chooseFolder);
   ipcMain.on('menu', () => {
@@ -399,11 +518,12 @@ else {
     log(`start ${app.getVersion()} on ${os.release()}, focus ${foreground.ready ? 'ready' : 'off ' + (foreground.error || '')}`);
     connection = claude.status(claudeSettings);
     alerts = claude.alertStatus(claudeSettings);
+    try { claude.refresh(dir); } catch (error) { log('scripts: ' + error.message); }
     create();
     tray = new Tray(nativeImage.createFromPath(path.join(__dirname, '..', 'assets', 'tray.png')));
     tray.setToolTip('Notch');
     findNotesFolder();
-    setShortcut();
+    setShortcuts();
     if (app.isPackaged) {
       try { updater = updates.start({ app, log, changed: updateChanged }); } catch (error) { log('updater: ' + error.message); }
     }
@@ -414,9 +534,12 @@ else {
     setInterval(readEvents, 400);
     setInterval(readUsage, 2000);
     setInterval(send, 15000);
+    setInterval(meetingAlert, 15000);
+    setInterval(readCalendars, 5 * 60000);
+    readCalendars();
     // Other windows that stay on top can cover the notch. This puts it back.
-    setInterval(() => { if (win.isVisible() && !busy && mode !== 'note') win.moveTop(); }, 3000);
+    setInterval(() => { if (win.isVisible() && !busy && !PANELS.includes(mode)) win.moveTop(); }, 3000);
     for (const name of ['display-metrics-changed', 'display-added', 'display-removed']) screen.on(name, place);
-    powerMonitor.on('resume', () => { place(); send(); });
+    powerMonitor.on('resume', () => { place(); send(); setTimeout(readCalendars, 8000); });
   });
 }

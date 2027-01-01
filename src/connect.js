@@ -6,6 +6,7 @@ const SCRIPT = 'notch-usage.ps1';
 
 const scriptText = `# Made by the Notch app. Claude Code runs this and sends its session data to it.
 # It saves only the usage limits, next to this file. It sends nothing to the internet.
+if ($env:NOTCH_ASK) { exit 0 }  # a question from the notch itself
 $text = $input | Out-String
 try {
   $data = $text | ConvertFrom-Json
@@ -38,6 +39,7 @@ const EVENTS = 'notch-event.ps1';
 
 const eventText = `# Made by the Notch app. Claude Code runs this when a task starts, stops or needs you.
 # It saves a small file next to this one. The notch reads it and deletes it. It sends nothing to the internet.
+if ($env:NOTCH_ASK) { exit 0 }  # a question from the notch itself
 $text = $input | Out-String
 try {
   $data = $text | ConvertFrom-Json
@@ -159,6 +161,14 @@ function alertsOff(file) {
   return 'off';
 }
 
+// After an update, the scripts on this computer must be the new ones.
+function refresh(dir) {
+  for (const [name, text] of [[SCRIPT, scriptText], [EVENTS, eventText]]) {
+    const full = path.join(dir, name);
+    if (fs.existsSync(full) && fs.readFileSync(full, 'utf8') !== text) fs.writeFileSync(full, text);
+  }
+}
+
 function disconnect(file) {
   const now = status(file);
   if (now !== 'connected') return now;
@@ -168,4 +178,4 @@ function disconnect(file) {
   return 'free';
 }
 
-module.exports = { connect, disconnect, status, alertsOn, alertsOff, alertStatus, scriptText, eventText, commandFor, SCRIPT, EVENTS };
+module.exports = { connect, disconnect, refresh, status, alertsOn, alertsOff, alertStatus, scriptText, eventText, commandFor, SCRIPT, EVENTS };

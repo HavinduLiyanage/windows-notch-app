@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'">
+<title>Notch panel</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="shell" data-mode="rest">
+<i class="corner left"></i><i class="corner right"></i>
+<div id="body">
+
+  <form class="layer note" id="noteForm">
+    <div class="panelTop"><label for="noteText">Quick note</label><span class="time"></span></div>
+    <div class="box"><input id="noteText" type="text" maxlength="4000" placeholder="Type your idea" autocomplete="off"><button id="noteSave">Save</button></div>
+    <div class="help"><span id="noteHelp" role="status"></span><button id="chooseFolder" type="button">Choose a folder</button></div>
+  </form>
+
+  <form class="layer ask" id="askForm">
+    <div id="askAll">
+      <div class="panelTop"><label for="askText">Ask Claude</label><span class="time"></span></div>
+      <div id="talk" hidden>
+        <p id="question"></p>
+        <div id="answer" role="status" tabindex="0"></div>
+        <div class="help" id="answerButtons"><button id="askCopy" type="button">Copy</button><button id="askTerminal" type="button">Open in terminal</button><button id="askNew" type="button">New question</button></div>
+      </div>
+      <div class="box"><input id="askText" type="text" maxlength="20000" placeholder="Ask a question" autocomplete="off"><button id="askSend">Ask</button></div>
+      <div class="help"><span>Claude can search the web here. It cannot open or change your files. Esc closes.</span></div>
+    </div>
+  </form>
+
+  <div class="layer calendar">
+    <div class="panelTop"><span>Your calendars</span><button id="calendarDone" type="button">Done</button></div>
+    <form class="source" data-id="google"><label for="google">Google</label><input id="google" type="password" placeholder="Paste the secret address in iCal format" autocomplete="off"><button class="go">Connect</button><button class="how" type="button">How?</button><p></p></form>
+    <form class="source" data-id="outlook"><label for="outlook">Outlook</label><input id="outlook" type="password" placeholder="Paste the published ICS link" autocomplete="off"><button class="go">Connect</button><button class="how" type="button">How?</button><p></p></form>
+    <div class="help"><span>These links are private. Notch encrypts them and keeps them on this computer.</span></div>
+  </div>
+
+</div>
+</div>
+<script src="panel.js"></script>
+</body>
+</html>

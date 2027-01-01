@@ -84,9 +84,24 @@ function draw() {
     $('battery').classList.toggle('low', b.level <= 20 && !b.charging);
     $('battery').classList.toggle('charging', b.charging);
   }
+  drawMeeting(now);
   drawTask(now);
   drawAlert(now);
   tick();
+}
+
+function drawMeeting(now) {
+  const { meeting, calendars } = state, all = Object.values(calendars), connected = all.some((c) => c.connected);
+  $('meeting').hidden = !connected;
+  $('calendars').hidden = connected;
+  if (!connected) return;
+  const problem = Object.entries(calendars).filter(([, c]) => c.connected && c.problem).map(([id]) => id[0].toUpperCase() + id.slice(1));
+  const loading = all.some((c) => c.connected && !c.readAt && !c.problem);
+  $('meetingTitle').textContent = meeting ? meeting.title : loading ? 'Reading your calendars' : 'No more meetings this week';
+  const left = meeting && Math.ceil((meeting.start - now) / 60000);
+  const text = !meeting ? '' : left <= 0 ? `Now, until ${when(meeting.end / 1000, now)}` : left < 60 ? `In ${left} min, at ${when(meeting.start / 1000, now)}` : `${new Date(meeting.start).toDateString() === now.toDateString() ? 'Today, ' : ''}${when(meeting.start / 1000, now)}`;
+  $('meetingText').textContent = problem.length ? `${text ? text + '. ' : ''}${problem.join(' and ')} not updated` : text;
+  $('join').hidden = !meeting?.join || left > 15;
 }
 
 function drawTask(now) {
@@ -102,6 +117,7 @@ function drawTask(now) {
   $('taskText').textContent = !task ? 'No task yet' :
     { needs: 'Needs you', working: `Working since ${time}`, done: `Finished at ${time}`, quiet: `Last active at ${time}` }[task.state] + more;
   $('shortcut').textContent = state.shortcut;
+  $('askShortcut').textContent = state.talk.running ? 'Thinking' : state.askShortcut;
 }
 
 const ALERTS = {
@@ -110,7 +126,9 @@ const ALERTS = {
   limit: (a, now) => ['#ff7a6b', 'M20 11V21M20 28.500V28.600', `${a.left}% left in this limit`, `It resets at ${when(a.resetsAt, now)}`],
   battery: (a) => ['#ff7a6b', 'M10 15H27V25H10ZM30.500 18.500V21.500M14 19V21', `Battery is at ${a.level}%`, 'Connect the charger'],
   update: (a) => ['#8fa6ff', 'M20 11V26M13 20L20 27L27 20', 'Update ready', `Notch ${a.version}`],
-  updated: (a) => ['#7fdcae', 'M12.5 20.5L18 26L28 15', 'Notch is updated', `Version ${a.version}`]
+  updated: (a) => ['#7fdcae', 'M12.5 20.5L18 26L28 15', 'Notch is updated', `Version ${a.version}`],
+  meeting: (a, now) => ['#8fa6ff', 'M20 11.5V20.5L26 24', a.title, a.start > now ? `Starts in ${Math.max(1, Math.round((a.start - now) / 60000))} min, at ${when(a.start / 1000, now)}` : 'Starts now'],
+  answer: (a) => ['#ffb08a', 'M11 14H29V25H19L14 29V25H11Z', a.ok ? 'Claude answered' : 'Claude could not answer', a.question]
 };
 function drawAlert(now) {
   if (!state.alert) return; // keep the old words while it closes
@@ -119,13 +137,23 @@ function drawAlert(now) {
   $('alertIcon').setAttribute('d', icon);
   $('alertTitle').textContent = title;
   $('alertText').textContent = text;
-  $('alertAction').hidden = state.alert.kind !== 'update';
+  const action = { update: 'Restart', answer: 'Show', meeting: state.alert.join ? 'Join' : '' }[state.alert.kind] || '';
+  $('alertAction').hidden = !action;
+  $('alertAction').textContent = action;
   $('closeAlert').textContent = state.alert.kind === 'update' ? 'Later' : 'Close';
 }
 
 $('updateNow').addEventListener('click', () => window.notch.installUpdate());
-$('alertAction').addEventListener('click', () => window.notch.installUpdate());
-$('noteOpen').addEventListener('click', () => window.notch.openNote());
+$('alertAction').addEventListener('click', () => {
+  const { kind, join } = state.alert || {};
+  if (kind === 'update') window.notch.installUpdate();
+  if (kind === 'answer') window.notch.openPanel('ask');
+  if (kind === 'meeting') window.notch.join(join);
+});
+$('join').addEventListener('click', () => window.notch.join(state.meeting?.join));
+$('calendars').addEventListener('click', () => window.notch.openPanel('calendar'));
+$('askOpen').addEventListener('click', () => window.notch.openPanel('ask'));
+$('noteOpen').addEventListener('click', () => window.notch.openPanel('note'));
 $('alertsOn').addEventListener('click', () => window.notch.alertsOn());
 
 window.notch.onState((next) => { state = next; draw(); });

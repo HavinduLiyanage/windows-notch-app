@@ -1,7 +1,4 @@
-Notch now updates itself.
+- **Next meeting:** the open notch shows your next meeting from Google Calendar and Outlook, with a **Join** button for Teams, Meet, Zoom and Webex. An alert comes 5 minutes before.
+- **Ask Claude:** press **Ctrl + Alt + A**, type a question, and read the answer in the notch. It uses the Claude Code on your computer. Here Claude can only search the web. It cannot open or change your files. **Open in terminal** continues the same talk with all tools.
 
-- It looks for a new version when it starts, and every 4 hours.
-- When a version is ready, you get an alert. Click **Restart**, and Notch opens again with the new version.
-- **Right-click > Check for updates** looks for one immediately.
-
-If you have version 1 or 2.0, download `Notch-Setup-2.1.0.exe` and install it once by hand. Your settings stay.
+To connect a calendar, open the notch and click **Connect your calendars**. Notch only reads them. The private links are encrypted and stay on your computer.

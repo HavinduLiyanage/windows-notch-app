@@ -1,8 +1,8 @@
 {
   "name": "notch",
   "productName": "Notch",
-  "version": "2.1.0",
-  "description": "A small notch for Windows: clock, Claude usage and alerts, battery and quick notes",
+  "version": "3.0.0",
+  "description": "A small notch for Windows: clock, Claude usage and alerts, next meeting, quick notes and Ask Claude",
   "author": "HavinduLiyanage",
   "private": true,
   "main": "src/main.js",
@@ -48,6 +48,7 @@
   },
   "dependencies": {
     "electron-updater": "6.8.11",
+    "ical.js": "2.2.1",
     "koffi": "3.6.0"
   },
   "repository": {

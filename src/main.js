@@ -30,7 +30,7 @@ const obsidianFile = path.join(app.getPath('appData'), 'obsidian', 'obsidian.jso
 
 const defaults = { clock24: true, position: 'centre', hideFromShare: true, known: {}, toldLimit: null, sessions: {}, notesFolder: null, version: null, shortcut: SHORTCUTS.note[0], askShortcut: SHORTCUTS.ask[0], calendars: {}, hover: true, corner: false, rest: 5, work: null, beat: 0 };
 let store = defaults, win, panel, ring, tray, work = new Work(), mode = 'rest', battery = null, connection = 'free', alerts = 'off', planSetting = 'off', message = '';
-let quitting = false, alertTimer, alertNow = null, waiting = [], unseen = null, pinnedUntil = 0, busy = false, typingIn = null, shortcutOk = {}, firstRun = false, updater = null, updateTold = null;
+let quitting = false, started = false, alertTimer, alertNow = null, waiting = [], unseen = null, pinnedUntil = 0, busy = false, typingIn = null, shortcutOk = {}, firstRun = false, updater = null, updateTold = null;
 const found = { google: null, outlook: null }, calendarInfo = {}, toldMeetings = new Set(), toldTasks = new Set(), claudeWindows = new Map();
 // page: the screen in the open notch. peek: it opened under the mouse and nothing was clicked yet, so it closes when the mouse leaves.
 let page = 'home', selected = null, jobAt = 0, peek = false, outside = 0, lastAct = 0, notice = '', noticeTimer, size = { ...REST }, sizeMode = 'rest', fromPage = null;
@@ -332,16 +332,8 @@ function openPanel(name, from = null) {
 }
 function hidePanel() {
   // If you clicked another app, that app already has the keyboard.
-  // First blur, then hide: without blur, Windows gives the notch no clicks after you clicked in the typing window.
-  const to = typingIn, way = globalThis.way, back = () => foreground.back(to);
-  if (way === 'A') { panel.blur(); panel.hide(); }
-  else if (way === 'B') { panel.hide(); back(); }
-  else if (way === 'C') { panel.blur(); panel.hide(); setTimeout(back, 50); }
-  else if (way === 'D') { panel.hide(); setTimeout(back, 50); }
-  else if (way === 'E') { setTimeout(() => { back(); setTimeout(() => panel.hide(), 50); }, 0); }
-  else if (way === 'F') { panel.webContents.executeJavaScript('document.activeElement.blur()'); back(); setTimeout(() => panel.hide(), 100); }
-  else if (way === 'G') { win.setFocusable(true); win.focus(); win.setFocusable(false); panel.hide(); back(); }
-  else { panel.blur(); back(); panel.hide(); }
+  if (panel.isFocused() && !foreground.back(typingIn) && process.platform === 'win32') panel.blur();
+  panel.hide();
   typingIn = null;
 }
 // Close and Esc go back to the screen where you were. Without one, the notch gets small.
@@ -595,6 +587,12 @@ function create() {
   // You clicked another app. The text stays in the box for next time.
   // The calendar box stays open, because you copy the links from the browser.
   panel.on('blur', () => { if (PANELS.includes(mode) && mode !== 'calendar' && panel.isVisible() && !busy) setMode('rest'); });
+  // On Windows (Electron 45), the notch gets no clicks after you click in the typing window. A fresh page repairs that.
+  // You do not see it, because the typing window is on top at that moment. Tested in test/windows.ps1.
+  if (process.platform === 'win32') {
+    let timer;
+    panel.webContents.on('input-event', (_event, input) => { if (input.type === 'mouseUp') { clearTimeout(timer); timer = setTimeout(() => { if (!quitting && !win.isDestroyed()) win.reload(); }, 150); } });
+  }
   panel.on('close', (event) => { if (!quitting) { event.preventDefault(); setMode('rest'); } });
   place();
   setRing();
@@ -621,7 +619,8 @@ else {
   app.on('will-quit', () => { globalShortcut.unregisterAll(); talk.running?.stop(); help.job?.stop(); });
 
   ipcMain.on('ready', () => {
-    win.showInactive();
+    if (!started) win.showInactive();
+    started = true;
     send();
     if (store.version !== app.getVersion()) {
       const updated = Boolean(store.version);

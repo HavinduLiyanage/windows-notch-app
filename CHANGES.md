@@ -1,6 +1,2 @@
-- **New look:** the Momo design, with a home screen, a small friend and bigger buttons.
-- **New:** your day. The notch shows all events from your calendars, not only meetings. A calendar event with steps in its description becomes a task.
-- **New:** the task map. It shows each step, where you are and the finish line, with a timer. You can pause, take a break, undo, or click **I am stuck** and Claude gives you one small next move.
-- **New:** the plan of Claude Code: what it does now and which steps are left. You turn it on in the settings of the notch.
-- **New:** a Home button on each screen, a screen to end the day, **Copy my week** for planning, and a Claude usage ring for the corner of the screen.
-- **Changed:** Ask Claude now also gets your plan for today, so it can answer "What is next?".
+- **Smaller:** the notch is now 20% smaller.
+- **New:** choose the size in the settings of the notch: Small, Medium or Large. Large is the size of version 4.0.0.

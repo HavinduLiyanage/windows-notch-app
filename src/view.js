@@ -153,7 +153,8 @@ function settings() {
   const u = S.update, words = { checking: 'Looking for updates', newest: `You have the newest version, ${S.version}`, loading: `Downloading version ${u?.version}`, failed: 'Could not look for updates', ready: `Version ${u?.version} is ready` };
   return panel(heading('Settings', btn('home', 'Done', 'soft short')) + toggle('hover', 'Open when the mouse is on it', p.hover) + toggle('clock', '12-hour clock', !p.clock24) + toggle('corner', 'Claude usage in the corner of the screen', p.corner) + toggle('share', 'Hide when I share my screen', p.share) +
     toggle(S.planSetting === 'on' ? 'plan-off' : 'plan-on', 'Show the plan of Claude Code', S.planSetting === 'on', S.planSetting === 'unreadable' || S.alerts !== 'on') +
-    `<div class="slot row"><span class="grow">Break length</span><div class="segment">${[5, 10, 15].map((m) => btn('restLength', `${m} min`, m === p.rest ? 'on' : '', value(m))).join('')}</div></div>
+    `<div class="slot row"><span class="grow">Size of the notch</span><div class="segment">${[['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']].map(([s, label]) => btn('setSize', label, s === p.size ? 'on' : '', value(s))).join('')}</div></div>
+    <div class="slot row"><span class="grow">Break length</span><div class="segment">${[5, 10, 15].map((m) => btn('restLength', `${m} min`, m === p.rest ? 'on' : '', value(m))).join('')}</div></div>
     <div class="actions">${btn('openCalendar', ico('CalendarDays', 16) + 'Calendars')}${btn('menu', ico('Settings', 16) + 'More settings')}</div>
     <p class="small spaced">${u?.asked && words[u.state] ? clean(words[u.state]) : [S.shortcut && `${S.shortcut} for a note`, S.askShortcut && `${S.askShortcut} to ask Claude`].filter(Boolean).map(clean).join(', ') || `Version ${clean(S.version)}`}</p>`);
 }

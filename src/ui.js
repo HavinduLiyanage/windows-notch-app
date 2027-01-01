@@ -70,9 +70,11 @@ function notice() { const n = $('#notice'), text = S.notice || ''; if (n.textCon
 // Tells the main program how big the black shape is, so that clicks beside it go to the app behind it.
 let told = '';
 function fit(width, mode) {
+  const { zoom } = S.prefs;
+  document.body.style.zoom = zoom;
   const height = Math.min(580, $('#content').offsetHeight);
   $('#shell').style.height = height + 'px';
   document.documentElement.style.setProperty('--height', height + 'px');
-  const now = `${mode}|${width}|${height}`;
-  if (now !== told) { told = now; window.notch.size({ width, height, mode }); }
+  const now = `${mode}|${width}|${height}|${zoom}`;
+  if (now !== told) { told = now; window.notch.size({ width: width * zoom, height: height * zoom, mode }); }
 }

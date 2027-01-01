@@ -333,8 +333,15 @@ function openPanel(name, from = null) {
 function hidePanel() {
   // If you clicked another app, that app already has the keyboard.
   // First blur, then hide: without blur, Windows gives the notch no clicks after you clicked in the typing window.
-  if (panel.isFocused() && process.platform === 'win32') { panel.blur(); foreground.back(typingIn); }
-  panel.hide();
+  const to = typingIn, way = globalThis.way, back = () => foreground.back(to);
+  if (way === 'A') { panel.blur(); panel.hide(); }
+  else if (way === 'B') { panel.hide(); back(); }
+  else if (way === 'C') { panel.blur(); panel.hide(); setTimeout(back, 50); }
+  else if (way === 'D') { panel.hide(); setTimeout(back, 50); }
+  else if (way === 'E') { setTimeout(() => { back(); setTimeout(() => panel.hide(), 50); }, 0); }
+  else if (way === 'F') { panel.webContents.executeJavaScript('document.activeElement.blur()'); back(); setTimeout(() => panel.hide(), 100); }
+  else if (way === 'G') { win.setFocusable(true); win.focus(); win.setFocusable(false); panel.hide(); back(); }
+  else { panel.blur(); back(); panel.hide(); }
   typingIn = null;
 }
 // Close and Esc go back to the screen where you were. Without one, the notch gets small.

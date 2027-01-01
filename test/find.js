@@ -10,6 +10,9 @@ app.on('web-contents-created', (_event, w) => w.on('input-event', (_e, input) =>
 http.createServer(async (request, answer) => {
   const url = new URL(request.url, 'http://x'), name = url.searchParams.get('name');
   let out = '';
+  const set = url.searchParams.get('way');
+  if (set === 'cure') { BrowserWindow.getAllWindows().find((w) => w.webContents.getTitle() === 'Notch').reload(); await new Promise((ok) => setTimeout(ok, 1500)); return answer.end('done'); }
+  if (set !== null) { globalThis.way = set; return answer.end('done'); }
   if (url.search === '?seen') return answer.end(seen.join('\n') + '\n' + BrowserWindow.getAllWindows().map((w) => `${w.getTitle()} visible ${w.isVisible()} ${JSON.stringify(w.getBounds())}`).join('\n'));
   for (const w of BrowserWindow.getAllWindows()) {
     if (out || !/^Notch( panel)?$/.test(w.webContents.getTitle())) continue;

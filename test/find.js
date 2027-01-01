@@ -1,9 +1,16 @@
 // For the tests: tells where a button is on the screen, so that a real mouse can click it.
 // GET /?name=Step%20done gives "x y". GET /?text gives all visible words.
-const http = require('node:http'), { BrowserWindow } = require('electron');
+const http = require('node:http'), { app, BrowserWindow, ipcMain } = require('electron');
+const seen = [], note = (text) => { seen.push(`${new Date().toISOString().slice(17, 23)} ${text}`); if (seen.length > 40) seen.shift(); };
+const ignore = BrowserWindow.prototype.setIgnoreMouseEvents;
+BrowserWindow.prototype.setIgnoreMouseEvents = function (on, more) { note(`${this.webContents.getTitle()} lets clicks ${on ? 'pass' : 'in'}`); return ignore.call(this, on, more); };
+ipcMain.on('act', (_event, a) => note(`act ${a?.name}`));
+ipcMain.on('size', (_event, a) => note(`size ${a?.mode} ${a?.width}x${a?.height}`));
+app.on('web-contents-created', (_event, w) => w.on('input-event', (_e, input) => { if (/Down|Up|Context/.test(input.type)) note(`${w.getTitle()} ${input.type} ${input.button || ''} ${input.x},${input.y}`); }));
 http.createServer(async (request, answer) => {
   const url = new URL(request.url, 'http://x'), name = url.searchParams.get('name');
   let out = '';
+  if (url.search === '?seen') return answer.end(seen.join('\n') + '\n' + BrowserWindow.getAllWindows().map((w) => `${w.getTitle()} visible ${w.isVisible()} ${JSON.stringify(w.getBounds())}`).join('\n'));
   for (const w of BrowserWindow.getAllWindows()) {
     if (out || !/^Notch( panel)?$/.test(w.webContents.getTitle())) continue;
     const r = await w.webContents.executeJavaScript(`(() => {

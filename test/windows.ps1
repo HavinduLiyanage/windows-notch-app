@@ -21,6 +21,11 @@ public static class W {
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e);
   [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [StructLayout(LayoutKind.Sequential)] public struct P { public int X; public int Y; }
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(P p);
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint f);
+  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+  public static string At(int x, int y) { var h = GetAncestor(WindowFromPoint(new P { X = x, Y = y }), 2); return Title(h) + " style " + GetWindowLong(h, -20).ToString("X"); }
   public static string Title(IntPtr h) { var s = new StringBuilder(200); GetWindowText(h, s, 200); return s.ToString(); }
   public static uint Pid(IntPtr h) { uint p; GetWindowThreadProcessId(h, out p); return p; }
   public static List<IntPtr> Visible() { var l = new List<IntPtr>(); EnumWindows((h, p) => { if (IsWindowVisible(h)) l.Add(h); return true; }, IntPtr.Zero); return l; }
@@ -44,7 +49,8 @@ function Until($seconds, [scriptblock]$test) { $end = (Get-Date).AddSeconds($sec
 # The example app tells where its buttons are (test/find.js). The installed app does not have this.
 function Web($query) { try { $w = New-Object Net.WebClient; $w.Encoding = [Text.Encoding]::UTF8; $w.DownloadString("http://127.0.0.1:9555/?$query") } catch { '' } }
 function Words { (Web 'text') -replace '\s+', ' ' }
-function Press($name) { $p = Web "name=$([uri]::EscapeDataString($name))"; if (-not $p) { Say "no button: $name, on the screen: $(Words)"; return }; $x, $y = $p -split ' '; Mouse ([int]$x) ([int]$y) -click; Start-Sleep 1 }
+function Press($name) { $p = Web "name=$([uri]::EscapeDataString($name))"; if (-not $p) { Say "no button: $name, on the screen: $(Words)"; return }; $x, $y = $p -split ' '; Mouse ([int]$x) ([int]$y) -click; Start-Sleep 1; $script:last = [W]::At([int]$x, [int]$y) }
+function Seen($when) { Say "--- $when, window at the last click: $($script:last)"; (Web 'seen') -split "`n" | ForEach-Object { Say "    $_" } }
 
 $data = "$env:APPDATA\Notch"; $app = "$env:LOCALAPPDATA\Programs\notch\Notch.exe"; $settings = "$HOME\.claude\settings.json"
 $vault = "$HOME\Documents\Test Vault"
@@ -156,6 +162,8 @@ Mouse $mid 10; Start-Sleep 2; Press 'Connect your calendars'
 function Paste($text) { Set-Clipboard $text; [System.Windows.Forms.SendKeys]::SendWait('^v{ENTER}'); Start-Sleep 2 }
 Paste 'https://calendar.google.com/calendar/ical/me/private-abc123/basic.ics'
 [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
+Press 'Today'; $t = Words; Seen 'after the first Esc'; Check 'buttons work after a typing box' ($t -match 'End the day') $t
+Press 'Home'
 # The second calendar comes from the right-click menu
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 Mouse $mid 10; Start-Sleep 2; Mouse ($mid - 20) 60; [W]::mouse_event(8, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(16, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 2; Shot '15-menu'
@@ -166,7 +174,7 @@ Start-Sleep 2; Shot '15-from-menu'; Press 'outlook'
 Paste 'https://outlook.office365.com/owa/calendar/a/b/calendar.ics'; Shot '15-calendars'
 $l = Get-Content $log3 -Raw; Check 'both calendars connect' ($l -match 'google: connected' -and $l -match 'outlook: connected') $l
 $kept = Get-Content out\example\settings.json -Raw; Check 'the private links are encrypted' ($kept -match '"google"' -and $kept -notmatch 'private-abc123|office365' -and $l -notmatch 'private-abc123|office365')
-[System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1; Shot '16-home'; Press 'Join'
+[System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1; Shot '16-home'; Press 'Join'; Seen 'after Join'
 Check 'Join opens the meeting' ((Get-Content out\opened.txt -Raw -ErrorAction SilentlyContinue) -match 'teams.microsoft.com/l/meetup-join') (Get-Content out\opened.txt -Raw -ErrorAction SilentlyContinue)
 
 # A task with steps, from the calendar

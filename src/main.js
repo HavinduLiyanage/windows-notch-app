@@ -194,9 +194,10 @@ function watchMouse() {
   if (over) { outside = 0; return; }
   const before = outside;
   outside ||= now;
-  if (now < pinnedUntil) return;
+  const clicked = pressed && before && now - lastAct > 400 && page !== 'end'; // a click in your own app
+  if (now < pinnedUntil && !clicked) return;
   // Under the mouse it closes when the mouse leaves. After a click it stays, until you click in your app or go away for a while.
-  if (peek ? now - outside >= 260 : (pressed && before && now - lastAct > 400 && page !== 'end') || (!stays() && now - outside > (foreground.ready ? 12000 : 4000))) setMode('rest');
+  if (peek ? now - outside >= 260 : clicked || (!stays() && now - outside > (foreground.ready ? 12000 : 4000))) setMode('rest');
 }
 function watchWork() {
   const now = Date.now(), what = work.tick(now);

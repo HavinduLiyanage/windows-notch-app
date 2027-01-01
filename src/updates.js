@@ -7,6 +7,7 @@ function start({ app, log, changed, updater = require('electron-updater').autoUp
   const set = (values) => { Object.assign(info, values); changed(info); };
   updater.autoDownload = true;
   updater.autoInstallOnAppQuit = true;
+  updater.disableWebInstaller = true;
   updater.logger = { info() {}, debug() {}, warn: (m) => log('update: ' + m), error: (m) => log('update: ' + (m?.message || m)) };
 
   updater.on('update-available', (found) => set({ state: 'loading', version: found.version }));

@@ -1,14 +1,17 @@
+# Every change is tested on a real Windows computer. A version tag (v1.2.3) also publishes the version.
 name: Windows
 on:
   push:
     branches: [main]
+    tags: ['v*']
   workflow_dispatch:
 permissions:
   contents: write
 jobs:
   test:
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
+    env: { GH_TOKEN: '${{ github.token }}' }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -17,17 +20,31 @@ jobs:
       - name: Rules and scripts
         shell: bash
         run: mkdir -p out && npm test 2>&1 | tee out/tests.txt
-      - shell: bash
+      - name: Build the installer
+        shell: bash
         run: npx electron-builder --win nsis --x64 --publish never 2>&1 | tee out/build.txt
-      - shell: bash
+      - name: Build a newer one, for the update test
+        shell: bash
         run: npx electron-builder --win nsis --x64 --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=dist-next 2>&1 | tee out/build-next.txt
       - name: Use the app on this Windows computer
         shell: powershell
         run: ./test/windows.ps1 *>&1 | Tee-Object out/windows.txt; exit $LASTEXITCODE
-      - name: Keep the pictures and the report
-        if: always()
+      - name: Publish the version
+        if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
-        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          version=$(node -p "require('./package.json').version")
+          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "The tag is not the version in package.json"; exit 1; }
+          gh release create "$GITHUB_REF_NAME" --title "Notch $version" --notes-file CHANGES.md dist/Notch-Setup-$version.exe dist/Notch-Setup-$version.exe.blockmap dist/latest.yml
+      - name: An old version finds it on GitHub
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: powershell
+        run: |
+          bash -c "npx electron-builder --win nsis --x64 --publish never -c.extraMetadata.version=0.0.1 -c.directories.output=dist-old > out/build-old.txt 2>&1"
+          ./test/windows-github.ps1 *>&1 | Tee-Object out/github.txt; exit $LASTEXITCODE
+      - name: After a problem, keep the pictures and the report
+        if: failure()
+        shell: bash
         run: |
           gh release delete windows-test --yes --cleanup-tag || true
-          gh release create windows-test --prerelease --title "Windows test" --notes "Pictures from the automatic test. Not for installing." out/*
+          gh release create windows-test --prerelease --title "Windows test" --notes "Results from a failed automatic test. Not for installing." out/*

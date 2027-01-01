@@ -61,7 +61,7 @@ html,body{background:transparent}
 #notch{filter:drop-shadow(0 8px 16px #0004) drop-shadow(0 2px 4px #0003)}
 #notch.mini{pointer-events:none;opacity:.9}
 #notch.mini #shell{border-radius:0 0 14px 14px}
-.compact{height:32px;gap:10px;padding:0 14px;font-size:13px}
+.compact{height:32px;gap:10px;padding:0 14px;font-size:13px;zoom:calc(1 / var(--zoom,1))}
 .compact .grow{display:block;text-align:left}.compact img{width:24px}
 .compact [data-timer],.timer,.digits,.num,[data-job]{font-variant-numeric:tabular-nums}
 .blue{color:var(--blue)}.green{color:var(--green)}.yellow,.over [data-timer],.over [data-budget]{color:var(--yellow)}

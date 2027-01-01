@@ -72,9 +72,10 @@ let told = '';
 function fit(width, mode) {
   const { zoom } = S.prefs;
   document.body.style.zoom = zoom;
+  document.documentElement.style.setProperty('--zoom', zoom);
   const height = Math.min(580, $('#content').offsetHeight);
   $('#shell').style.height = height + 'px';
   document.documentElement.style.setProperty('--height', height + 'px');
   const now = `${mode}|${width}|${height}|${zoom}`;
-  if (now !== told) { told = now; window.notch.size({ width: width * zoom, height: height * zoom, mode }); }
+  if (now !== told) { told = now; window.notch.size({ width: mode === 'rest' ? width : width * zoom, height: height * zoom, mode }); }
 }

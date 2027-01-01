@@ -1,2 +1,2 @@
-- **Smaller:** the notch is now 20% smaller.
-- **New:** choose the size in the settings of the notch: Small, Medium or Large. Large is the size of version 4.0.0.
+- **Better size:** the open notch is now 90%, between the two old sizes. The small notch is back to its first size and always keeps it.
+- **New:** choose the size of the open notch in steps of 5%, in the settings of the notch.

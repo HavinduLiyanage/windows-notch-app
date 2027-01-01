@@ -10,7 +10,7 @@ $ready = Until 240 "update $version is ready"
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type 'using System; using System.Runtime.InteropServices; public static class M { [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e); [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); }'
 [M]::SetProcessDPIAware() | Out-Null; $mid = [int]([System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Width / 2)
-Start-Sleep 2; [M]::SetCursorPos($mid + 84, 29) | Out-Null; Start-Sleep -Milliseconds 300
+Start-Sleep 2; [M]::SetCursorPos($mid + 95, 32) | Out-Null; Start-Sleep -Milliseconds 300
 [M]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
 $started = Until 120 "start $version"
 Get-Content $log

@@ -16,8 +16,8 @@ const { inside, Hover, BatteryAlert, limitAlert, windowX } = require('./rules');
 
 const WIN = { width: 680, height: 600 };
 const REST = { width: 188, height: 32 };
-const SIZES = { small: 0.7, medium: 0.8, large: 1 }; // the pages draw at 100% and then get this zoom
-const zoom = () => SIZES[store.size] || SIZES.medium;
+const SCALES = [0.8, 0.85, 0.9, 0.95, 1]; // size of the open notch. The small notch always stays at 100%.
+const zoom = () => (SCALES.includes(store.scale) ? store.scale : 0.9);
 const PANELS = ['note', 'ask', 'calendar', 'add'];
 const PAGES = ['home', 'today', 'plan', 'map', 'claude', 'win', 'break', 'end', 'help', 'usage', 'settings'];
 const ALERT_TIME = { needs: 10000, done: 6000, limit: 8000, battery: 8000, update: 12000, updated: 6000, meeting: 20000, answer: 10000, task: 20000, rest: 20000 };
@@ -30,7 +30,7 @@ const file = (name) => path.join(dir, name);
 const claudeHome = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), claudeSettings = path.join(claudeHome, 'settings.json');
 const obsidianFile = path.join(app.getPath('appData'), 'obsidian', 'obsidian.json');
 
-const defaults = { clock24: true, position: 'centre', hideFromShare: true, known: {}, toldLimit: null, sessions: {}, notesFolder: null, version: null, shortcut: SHORTCUTS.note[0], askShortcut: SHORTCUTS.ask[0], calendars: {}, hover: true, corner: false, size: 'medium', rest: 5, work: null, beat: 0 };
+const defaults = { clock24: true, position: 'centre', hideFromShare: true, known: {}, toldLimit: null, sessions: {}, notesFolder: null, version: null, shortcut: SHORTCUTS.note[0], askShortcut: SHORTCUTS.ask[0], calendars: {}, hover: true, corner: false, scale: 0.9, rest: 5, work: null, beat: 0 };
 let store = defaults, win, panel, ring, tray, work = new Work(), mode = 'rest', battery = null, connection = 'free', alerts = 'off', planSetting = 'off', message = '';
 let quitting = false, started = false, alertTimer, alertNow = null, waiting = [], unseen = null, pinnedUntil = 0, busy = false, typingIn = null, shortcutOk = {}, firstRun = false, updater = null, updateTold = null;
 const found = { google: null, outlook: null }, calendarInfo = {}, toldMeetings = new Set(), toldTasks = new Set(), claudeWindows = new Map();
@@ -83,7 +83,7 @@ function send() {
   if (unseen === 'needs' && jobs[0]?.state !== 'needs') unseen = null;
   const state = {
     mode, page, selected, job: jobAt, jobs, help: { block: help.block, busy: help.busy, text: help.text, ok: help.ok }, notice, message,
-    prefs: { clock24: store.clock24, hover: store.hover, corner: store.corner, share: store.hideFromShare, rest: store.rest, size: store.size, zoom: zoom() },
+    prefs: { clock24: store.clock24, hover: store.hover, corner: store.corner, share: store.hideFromShare, rest: store.rest, zoom: zoom(), scales: SCALES },
     battery, connection, alerts, planSetting, alert: alertNow, dot: jobs[0]?.state === 'needs' ? 'needs' : unseen,
     shortcut: shortcutOk.note ? store.shortcut.replaceAll('+', ' + ') : '', askShortcut: shortcutOk.ask ? store.askShortcut.replaceAll('+', ' + ') : '',
     work: work.view(now),
@@ -167,8 +167,8 @@ function endAlert(time) {
 // ---- Window and mouse
 // The window is bigger than the black shape. The screen tells the real size of the shape.
 function notchBox() {
-  const [x, y] = win.getPosition(), z = zoom(), guess = mode === 'rest' ? REST : { width: 620, height: 60 };
-  const box = sizeMode === mode ? size : { width: guess.width * z, height: guess.height * z };
+  const [x, y] = win.getPosition(), z = zoom();
+  const box = sizeMode === mode ? size : mode === 'rest' ? REST : { width: 620 * z, height: 60 * z };
   return { x: x + (WIN.width - box.width) / 2, y, width: box.width, height: box.height };
 }
 function place() {
@@ -548,8 +548,8 @@ function menu() {
     { type: 'separator' },
     { label: 'Position', submenu: ['left', 'centre', 'right'].map((p) => ({
       label: p[0].toUpperCase() + p.slice(1), type: 'radio', checked: store.position === p, click: () => change({ position: p }) })) },
-    { label: 'Size', submenu: Object.keys(SIZES).map((s) => ({
-      label: s[0].toUpperCase() + s.slice(1), type: 'radio', checked: zoom() === SIZES[s], click: () => change({ size: s }) })) },
+    { label: 'Size of the open notch', submenu: SCALES.map((s) => ({
+      label: `${Math.round(s * 100)}%`, type: 'radio', checked: zoom() === s, click: () => change({ scale: s }) })) },
     { label: '24-hour clock', type: 'checkbox', checked: store.clock24, click: () => change({ clock24: !store.clock24 }) },
     { label: 'Hide when I share my screen', type: 'checkbox', checked: store.hideFromShare, click: () => change({ hideFromShare: !store.hideFromShare }) },
     { label: 'Start with Windows', type: 'checkbox', enabled: canAutoStart(), checked: canAutoStart() && app.getLoginItemSettings().openAtLogin,
@@ -660,7 +660,7 @@ else {
     openNote: () => openPanel('note'), openAsk: () => openPanel('ask'), openAdd: () => openPanel('add'), openCalendar: () => openPanel('calendar'), closePanel,
     closeAlert: () => { if (mode === 'alert') setMode('rest'); }, join: joinMeeting, install: () => updater?.install(),
     connect, alertsOn, 'plan-on': () => setPlan(true), 'plan-off': () => setPlan(false),
-    hover: () => pref({ hover: !store.hover }), clock: () => pref({ clock24: !store.clock24 }), corner: () => { pref({ corner: !store.corner }); setRing(); }, setSize: (s) => { if (Object.hasOwn(SIZES, s)) pref({ size: s }); }, restLength: (m) => pref({ rest: [5, 10, 15].includes(Number(m)) ? Number(m) : 5 }),
+    hover: () => pref({ hover: !store.hover }), clock: () => pref({ clock24: !store.clock24 }), corner: () => { pref({ corner: !store.corner }); setRing(); }, scale: (s) => { if (SCALES.includes(Number(s))) pref({ scale: Number(s) }); }, restLength: (m) => pref({ rest: [5, 10, 15].includes(Number(m)) ? Number(m) : 5 }),
     share: () => { pref({ hideFromShare: !store.hideFromShare }); for (const w of [win, panel, ring]) w?.setContentProtection(store.hideFromShare); },
     askText: ask, askStop: () => talk.running?.stop(), askNew: newTalk, askCopy: () => { clipboard.writeText(talk.answer); say('Copied'); },
     askTerminal: async () => { if (await claudeAsk.terminal(talk.session, app.getPath('home'))) setMode('rest'); },

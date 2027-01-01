@@ -58,7 +58,7 @@ Notch reads the calendars every 5 minutes. Cancelled and declined meetings do no
 Press **Ctrl + Alt + A**. Notch gives your question to Claude Code on this computer, so it uses your Claude plan. Claude sees your plan for today and can search the web, but it cannot open or change your files. **Open in terminal** continues the talk in Claude Code.
 
 ## Settings
-Open the notch and click the gear. There you can choose the size of the notch: Small, Medium or Large. **More settings** has the rest: shortcuts, position, notes folder and start with Windows. You can also right-click the Notch icon near the Windows clock.
+Open the notch and click the gear. There you can choose the size of the open notch, from 80% to 100%. **More settings** has the rest: shortcuts, position, notes folder and start with Windows. You can also right-click the Notch icon near the Windows clock.
 
 ## Usage numbers
 They change only while Claude Code runs in a terminal. The open notch shows how old they are. If you already have a status line, Notch does not change it.

@@ -80,11 +80,11 @@ Check 'the editor keeps the keyboard at start' ([W]::GetForegroundWindow() -eq $
 Start-Sleep 7; Shot '2-small'
 
 Mouse $mid 10; Start-Sleep 2; Shot '3-open'
-Check 'opens under the mouse' (Dark ($mid - 236) 80)
-Mouse ($mid + 111) 160; Start-Sleep -Milliseconds 300; Mouse ($mid + 111) 182 -click; Start-Sleep 2; Shot '4-connected'
+Check 'opens under the mouse' (Dark ($mid - 266) 90)
+Mouse ($mid + 125) 180; Start-Sleep -Milliseconds 300; Mouse ($mid + 125) 204 -click; Start-Sleep 2; Shot '4-connected'
 Check 'connect button works' ((Get-Content $settings -Raw) -match 'notch-usage' -and (Get-Content $settings -Raw) -match 'notch-event') (Get-Content $settings -Raw)
 Mouse $mid 600 -click; Start-Sleep 2
-Check 'a click in the editor closes the notch' (-not (Dark ($mid - 236) 80))
+Check 'a click in the editor closes the notch' (-not (Dark ($mid - 266) 90))
 
 # Run the commands exactly as Claude Code would
 $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); $s = Get-Content $settings -Raw | ConvertFrom-Json
@@ -98,7 +98,7 @@ AsClaude $hook '{"session_id":"s1","cwd":"C:\\x\\client-website","hook_event_nam
 Start-Sleep 3
 AsClaude $hook '{"session_id":"s1","cwd":"C:\\x\\client-website","hook_event_name":"Notification","notification_type":"permission_prompt"}'
 Start-Sleep 2; Shot '5-needs-you'
-Check 'alert shows' (Dark ($mid - 48) 50)
+Check 'alert shows' (Dark ($mid - 54) 56)
 Start-Sleep 14; Shot '6-dot'
 Mouse $mid 10; Start-Sleep 2; Shot '7-open-usage'; Mouse $mid 500; Start-Sleep 1
 
@@ -115,7 +115,7 @@ $inbox = Get-Content "$vault\Inbox.md" -Raw -ErrorAction SilentlyContinue; $type
 Check 'note is saved' ($inbox -match '^- \d{4}-\d\d-\d\d \d\d:\d\d An idea from the test') $inbox
 Check 'typing continues in the editor' ($typed -eq 'before after') $typed
 # The same from the button
-Mouse $mid 10; Start-Sleep 2; Mouse $mid 235 -click; Start-Sleep 2; Shot '11-note-button'
+Mouse $mid 10; Start-Sleep 2; Mouse $mid 265 -click; Start-Sleep 2; Shot '11-note-button'
 [System.Windows.Forms.SendKeys]::SendWait('two{ESC}'); Start-Sleep 1; Shot '11-after-esc'; Mouse $mid 600 -click; Start-Sleep 1
 Check 'after Esc and a click, the editor has the keyboard' ([W]::GetForegroundWindow() -eq $editor) ([W]::Title([W]::GetForegroundWindow()))
 
@@ -141,7 +141,7 @@ Check 'hidden from screen capture' ($all -contains 17); Shot '14-hidden'
 # A real update from one version to the next
 $ready = Until 150 { (Get-Content "$data\notch.log" -Raw) -match 'update 99.0.0 is ready' }
 Check 'finds and downloads the update' $ready ((Get-Content "$data\notch.log" -Tail 5) -join ' | ')
-Start-Sleep 2; Shot '14-update'; Mouse ($mid + 84) 29 -click
+Start-Sleep 2; Shot '14-update'; Mouse ($mid + 95) 32 -click
 $new = Until 120 { (Get-Content "$data\notch.log" -Raw) -match 'start 99.0.0' }
 Check 'one click installs it and starts it again' $new ((Get-Content "$data\notch.log" -Tail 5) -join ' | ')
 $j = Get-Content $settings -Raw; Check 'the update keeps the Claude Code connection' ($j -match 'notch-usage' -and $j -match 'notch-event')
@@ -166,7 +166,7 @@ Press 'Quick note'; Press 'noteText'; [System.Windows.Forms.SendKeys]::SendWait(
 Press 'Home'
 # The second calendar comes from the right-click menu
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-Mouse $mid 10; Start-Sleep 2; Mouse ($mid - 16) 48; [W]::mouse_event(8, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(16, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 2; Shot '15-menu'
+Mouse $mid 10; Start-Sleep 2; Mouse ($mid - 18) 54; [W]::mouse_event(8, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(16, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 2; Shot '15-menu'
 $named = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'Calendars...')
 $item = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $named)
 if ($item) { $r = $item.Current.BoundingRectangle; Say "menu item at $r"; Mouse ([int]($r.X + 40)) ([int]($r.Y + $r.Height / 2)) -click } else { Say 'menu item not found by name' }
@@ -189,7 +189,7 @@ Mouse $mid 600 -click; Start-Sleep 2
 
 # The plan of Claude Code
 $before = Get-Content $settings -Raw | ConvertFrom-Json | ConvertTo-Json -Compress -Depth 8
-Mouse $mid 10; Start-Sleep 2; Press 'Connect Claude Code'; Press 'Settings'; Press 'Large'; $big = Dark ($mid - 295) 100; Press 'Medium'; Start-Sleep 1; Check 'the size can be changed' ($big -and -not (Dark ($mid - 295) 100) -and (Dark ($mid - 236) 80)); Press 'Show the plan of Claude Code'; Shot '21-settings'
+Mouse $mid 10; Start-Sleep 2; Press 'Connect Claude Code'; Press 'Settings'; Press '100%'; $big = Dark ($mid - 295) 100; Press '90%'; Start-Sleep 1; Check 'the size can be changed' ($big -and -not (Dark ($mid - 295) 100) -and (Dark ($mid - 266) 90)); Press 'Show the plan of Claude Code'; Shot '21-settings'
 $s = Get-Content $settings -Raw | ConvertFrom-Json; $plan = $s.hooks.PostToolUse[0].hooks[0].command
 Check 'the plan of Claude Code can be turned on' ($plan -match 'notch-plan' -and $s.env.CLAUDE_CODE_ENABLE_TODO_TOOLS -eq '1') (Get-Content $settings -Raw)
 AsClaude $plan '{"session_id":"s2","cwd":"C:\\x\\client-website","hook_event_name":"UserPromptSubmit","prompt":"Fix the menu"}'
@@ -203,7 +203,7 @@ Press 'Settings'; Press 'Show the plan of Claude Code'; $j = Get-Content $settin
 Check 'the plan can be turned off' ($j -notmatch 'notch-plan|TODO_TOOLS' -and $j -match 'notch-event') $j
 Mouse $mid 600 -click
 
-Start-Sleep 2; $seen = Until 300 { (Words) -match 'Monthly site review.*(Join|Close)' -and (Dark ($mid - 48) 50) }; Shot '23-meeting-alert'; Check 'meeting alert shows' $seen (Words); Start-Sleep 22
+Start-Sleep 2; $seen = Until 300 { (Words) -match 'Monthly site review.*(Join|Close)' -and (Dark ($mid - 54) 56) }; Shot '23-meeting-alert'; Check 'meeting alert shows' $seen (Words); Start-Sleep 22
 Mouse $mid 600 -click; Keys @(0x11, 0x12, 0x41); Start-Sleep 2; [System.Windows.Forms.SendKeys]::SendWait('What is a hook?{ENTER}'); Start-Sleep 6; Shot '24-answer'
 Press 'Open in terminal'; $term = Until 20 { Test-Path out\terminal.txt }
 Check 'Open in terminal continues the talk' ($term -and (Get-Content out\terminal.txt -Raw) -match '^--resume 0f8fad5b-d9cb-469f-a165-70867728950e\s*$') (Get-Content out\terminal.txt -Raw -ErrorAction SilentlyContinue)

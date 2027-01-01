@@ -1,4 +1,2 @@
-- **Next meeting:** the open notch shows your next meeting from Google Calendar and Outlook, with a **Join** button for Teams, Meet, Zoom and Webex. An alert comes 5 minutes before.
-- **Ask Claude:** press **Ctrl + Alt + A**, type a question, and read the answer in the notch. It uses the Claude Code on your computer. Here Claude can only search the web. It cannot open or change your files. **Open in terminal** continues the same talk with all tools.
-
-To connect a calendar, open the notch and click **Connect your calendars**. Notch only reads them. The private links are encrypted and stay on your computer.
+- **Fixed:** in the right-click menu, **Calendars**, **Quick note** and **Ask Claude** did nothing. They open now.
+- **New:** when only one calendar is connected, the notch shows a button to add the other one. You can also click the meeting to open your calendars.

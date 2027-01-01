@@ -86,8 +86,9 @@ button.main:hover { background: #dfe2e6; }
 #askShortcut { font-size: 13px; font-weight: 400; color: #55585e; }
 #meeting { padding-right: 6px; }
 #meeting div { flex: 1; }
-#join { height: 44px; flex: none; background: #2f3238; color: #fff; }
-#join:hover { background: #3c4047; }
+#meeting:hover { background: #1f2024; }
+#join, #addCalendar { height: 44px; padding: 0 14px; flex: none; background: #2f3238; color: #fff; }
+#join:hover, #addCalendar:hover { background: #3c4047; }
 #shortcut { font-size: 13px; font-weight: 400; color: #c9ccd1; }
 
 .note { width: 620px; height: 160px; padding: 14px 24px 0; }

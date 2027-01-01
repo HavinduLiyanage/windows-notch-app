@@ -242,9 +242,9 @@ function findNotesFolder() {
   if (store.notesFolder) save();
 }
 // The boxes where you type have their own window, because the notch itself must never take the keyboard from your app.
-function openPanel(name) {
+function openPanel(name, from = null) {
   if (busy || mode === name) return;
-  if (!PANELS.includes(mode)) typingIn = foreground.current();
+  if (!PANELS.includes(mode)) typingIn = from || foreground.current();
   if (!win.isVisible()) win.showInactive();
   if (name === 'note') findNotesFolder();
   setMode(name);
@@ -259,7 +259,12 @@ function hidePanel() {
   panel.hide();
   typingIn = null;
 }
-const openNote = () => openPanel('note');
+// A menu is still open for a moment after a click in it. So this waits until the menu is gone.
+let beforeMenu = null;
+function fromMenu(name) {
+  const from = beforeMenu;
+  setTimeout(() => { busy = false; openPanel(name, from); }, 120);
+}
 const toggle = (name) => (mode === name ? setMode('rest') : openPanel(name));
 function saveNote(text) {
   let ok = false;
@@ -399,9 +404,9 @@ function menu() {
     connection === 'connected' ? { label: 'Disconnect Claude Code', click: disconnect } : { label: 'Connect Claude Code', click: connect },
     { label: 'Claude alerts', type: 'checkbox', checked: alerts === 'on', click: () => (alerts === 'on' ? alertsOff() : alertsOn()) },
     { type: 'separator' },
-    { label: 'Ask Claude', click: () => openPanel('ask') },
-    { label: 'Quick note', click: openNote },
-    { label: 'Calendars...', click: () => openPanel('calendar') },
+    { label: 'Ask Claude', click: () => fromMenu('ask') },
+    { label: 'Quick note', click: () => fromMenu('note') },
+    { label: 'Calendars...', click: () => fromMenu('calendar') },
     { label: 'Save notes in', submenu: [
       ...folders.map((folder) => ({ label: path.basename(folder).replaceAll('&', '&&'), sublabel: folder, type: 'radio', checked: store.notesFolder === folder, click: () => change({ notesFolder: folder }) })),
       { type: 'separator' },
@@ -491,7 +496,6 @@ else {
   ipcMain.on('alerts-on', alertsOn);
   ipcMain.on('close-alert', () => setMode('rest'));
   ipcMain.on('install-update', () => updater?.install());
-  ipcMain.on('open-note', openNote);
   ipcMain.on('close-panel', () => { if (PANELS.includes(mode)) setMode('rest'); });
   ipcMain.on('open-panel', (_event, name) => { if (PANELS.includes(name)) openPanel(name); });
   ipcMain.on('ask', (_event, text) => ask(text));
@@ -508,7 +512,8 @@ else {
   ipcMain.on('choose-folder', chooseFolder);
   ipcMain.on('menu', () => {
     busy = true;
-    menu().popup({ window: win, callback: () => { busy = false; } });
+    beforeMenu = foreground.current();
+    menu().popup({ window: win, callback: () => { busy = false; setTimeout(() => { beforeMenu = null; }, 500); } });
   });
 
   app.whenReady().then(() => {

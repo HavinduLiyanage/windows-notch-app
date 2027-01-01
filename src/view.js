@@ -100,8 +100,12 @@ function drawMeeting(now) {
   $('meetingTitle').textContent = meeting ? meeting.title : loading ? 'Reading your calendars' : 'No more meetings this week';
   const left = meeting && Math.ceil((meeting.start - now) / 60000);
   const text = !meeting ? '' : left <= 0 ? `Now, until ${when(meeting.end / 1000, now)}` : left < 60 ? `In ${left} min, at ${when(meeting.start / 1000, now)}` : `${new Date(meeting.start).toDateString() === now.toDateString() ? 'Today, ' : ''}${when(meeting.start / 1000, now)}`;
+  const other = Object.entries(calendars).filter(([, c]) => !c.connected).map(([id]) => id[0].toUpperCase() + id.slice(1));
+  $('addCalendar').hidden = !other.length;
+  $('addCalendar').textContent = `Add ${other.join(' and ')}`;
   $('meetingText').textContent = problem.length ? `${text ? text + '. ' : ''}${problem.join(' and ')} not updated` : text;
   $('join').hidden = !meeting?.join || left > 15;
+  if (!$('join').hidden) $('addCalendar').hidden = true;
 }
 
 function drawTask(now) {
@@ -151,6 +155,7 @@ $('alertAction').addEventListener('click', () => {
   if (kind === 'meeting') window.notch.join(join);
 });
 $('join').addEventListener('click', () => window.notch.join(state.meeting?.join));
+$('meeting').addEventListener('click', (event) => { if (!event.target.closest('#join')) window.notch.openPanel('calendar'); });
 $('calendars').addEventListener('click', () => window.notch.openPanel('calendar'));
 $('askOpen').addEventListener('click', () => window.notch.openPanel('ask'));
 $('noteOpen').addEventListener('click', () => window.notch.openPanel('note'));

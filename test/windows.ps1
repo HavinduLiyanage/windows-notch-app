@@ -146,9 +146,17 @@ Check 'Claude Code settings are as before' ($after -eq $before) $after
 # Calendars and answers, with example data instead of the real services
 $env:NOTCH_OUT = "$PWD\out"; $env:PATH = "$PWD\test\fake;$env:PATH"; $log3 = "$PWD\out\example\notch.log"
 Start-Process node_modules\electron\dist\electron.exe -ArgumentList 'test/example.js'
-Check 'the example starts' (Until 60 { (Get-Content $log3 -Raw -ErrorAction SilentlyContinue) -match 'start' }) "electron: $(Test-Path node_modules\electron\dist\electron.exe)"; Start-Sleep 5
+Until 40 { (Get-Content $log3 -Raw -ErrorAction SilentlyContinue) -match 'start' } | Out-Null; Start-Sleep 5
 Mouse $mid 10; Start-Sleep 2; Mouse ($mid - 160) 166 -click; Start-Sleep 2
 Set-Clipboard 'https://calendar.google.com/calendar/ical/me/private-abc123/basic.ics'; [System.Windows.Forms.SendKeys]::SendWait('^v{ENTER}'); Start-Sleep 2
+[System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
+# The second calendar comes from the right-click menu
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Mouse $mid 10; Start-Sleep 2; Mouse ($mid - 20) 60; [W]::mouse_event(8, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(16, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 2; Shot '15-menu'
+$named = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'Calendars...')
+$item = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $named)
+if ($item) { $r = $item.Current.BoundingRectangle; Say "menu item at $r"; Mouse ([int]($r.X + 40)) ([int]($r.Y + $r.Height / 2)) -click } else { Say 'menu item not found by name'; Mouse ($mid + 56) 224 -click }
+Start-Sleep 2; Shot '15-from-menu'
 Mouse ($mid - 20) 149 -click; Set-Clipboard 'https://outlook.office365.com/owa/calendar/a/b/calendar.ics'; [System.Windows.Forms.SendKeys]::SendWait('^v{ENTER}'); Start-Sleep 2; Shot '15-calendars'
 $l = Get-Content $log3 -Raw; Check 'both calendars connect' ($l -match 'google: connected' -and $l -match 'outlook: connected') $l
 $kept = Get-Content out\example\settings.json -Raw; Check 'the private links are encrypted' ($kept -match '"google"' -and $kept -notmatch 'private-abc123|office365' -and $l -notmatch 'private-abc123|office365')

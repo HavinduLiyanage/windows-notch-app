@@ -28,6 +28,8 @@ jobs:
         run: npx electron-builder --win nsis --x64 --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=dist-next 2>&1 | tee out/build-next.txt
       - name: Install Claude Code, not signed in
         run: npm install -g @anthropic-ai/claude-code
+      - name: Get Electron, for the example calendars
+        run: npx electron --version
       - name: Use the app on this Windows computer
         shell: powershell
         run: ./test/windows.ps1 *>&1 | Tee-Object out/windows.txt; exit $LASTEXITCODE

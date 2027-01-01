@@ -146,7 +146,7 @@ Check 'Claude Code settings are as before' ($after -eq $before) $after
 # Calendars and answers, with example data instead of the real services
 $env:NOTCH_OUT = "$PWD\out"; $env:PATH = "$PWD\test\fake;$env:PATH"; $log3 = "$PWD\out\example\notch.log"
 Start-Process node_modules\electron\dist\electron.exe -ArgumentList 'test/example.js'
-Until 40 { (Get-Content $log3 -Raw -ErrorAction SilentlyContinue) -match 'start' } | Out-Null; Start-Sleep 5
+Check 'the example starts' (Until 60 { (Get-Content $log3 -Raw -ErrorAction SilentlyContinue) -match 'start' }) "electron: $(Test-Path node_modules\electron\dist\electron.exe)"; Start-Sleep 5
 Mouse $mid 10; Start-Sleep 2; Mouse ($mid - 160) 166 -click; Start-Sleep 2
 Set-Clipboard 'https://calendar.google.com/calendar/ical/me/private-abc123/basic.ics'; [System.Windows.Forms.SendKeys]::SendWait('^v{ENTER}'); Start-Sleep 2
 Mouse ($mid - 20) 149 -click; Set-Clipboard 'https://outlook.office365.com/owa/calendar/a/b/calendar.ics'; [System.Windows.Forms.SendKeys]::SendWait('^v{ENTER}'); Start-Sleep 2; Shot '15-calendars'

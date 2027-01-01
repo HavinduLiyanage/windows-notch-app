@@ -2,43 +2,49 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'">
 <title>Notch panel</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="shell" data-mode="rest">
-<i class="corner left"></i><i class="corner right"></i>
-<div id="body">
+<main id="notch" class="away"><div id="shell"><div id="content">
+<div id="head"></div>
+<section class="stage">
 
-  <form class="layer note" id="noteForm">
-    <div class="panelTop"><label for="noteText">Quick note</label><span class="time"></span></div>
-    <div class="box"><input id="noteText" type="text" maxlength="4000" placeholder="Type your idea" autocomplete="off"><button id="noteSave">Save</button></div>
-    <div class="help"><span id="noteHelp" role="status"></span><button id="chooseFolder" type="button">Choose a folder</button></div>
-  </form>
+  <form class="page" id="note" autocomplete="off"><div class="panel">
+    <div class="between heading"><h2>Quick note</h2><button type="button" class="soft short" data-act="chooseFolder" id="chooseFolder">Choose a folder</button></div>
+    <textarea id="noteText" rows="2" maxlength="4000" placeholder="Write an idea" aria-label="Quick note"></textarea>
+    <div class="between"><small id="noteHelp" role="status"></small><button class="primary short" id="noteSave">Save note</button></div>
+  </div></form>
 
-  <form class="layer ask" id="askForm">
-    <div id="askAll">
-      <div class="panelTop"><label for="askText">Ask Claude</label><span class="time"></span></div>
-      <div id="talk" hidden>
-        <p id="question"></p>
-        <div id="answer" role="status" tabindex="0"></div>
-        <div class="help" id="answerButtons"><button id="askCopy" type="button">Copy</button><button id="askTerminal" type="button">Open in terminal</button><button id="askNew" type="button">New question</button></div>
-      </div>
-      <div class="box"><input id="askText" type="text" maxlength="20000" placeholder="Ask a question" autocomplete="off"><button id="askSend">Ask</button></div>
-      <div class="help"><span>Claude can search the web here. It cannot open or change your files. Esc closes.</span></div>
-    </div>
-  </form>
+  <form class="page" id="ask" autocomplete="off"><div class="panel">
+    <div class="between heading"><h2>Ask Claude</h2><div class="row" id="askButtons"><button type="button" class="soft short" data-act="askCopy" id="askCopy">Copy</button><button type="button" class="soft short" data-act="askNew" id="askNew">New question</button><button type="button" class="soft short" data-act="askTerminal" id="askTerminal">Open in terminal</button></div></div>
+    <p class="small" id="askHelp">Claude sees your plan for today and can search the web. It cannot open or change your files.</p>
+    <div id="talk" hidden><p class="small clip" id="question"></p><div class="box answer" id="answer" role="status" tabindex="0"></div></div>
+    <div class="row spaced"><input id="askText" maxlength="20000" placeholder="Ask a question" aria-label="Ask Claude"><button class="primary" id="askSend" aria-label="Ask"></button></div>
+    <div class="actions" id="askIdeas"><button type="button" class="soft" data-ask="What is next today, and how do I start it?">What is next today?</button><button type="button" class="soft" data-ask="Help me to focus on my current step.">Help me focus</button></div>
+  </div></form>
 
-  <div class="layer calendar">
-    <div class="panelTop"><span>Your calendars</span><button id="calendarDone" type="button">Done</button></div>
-    <form class="source" data-id="google"><label for="google">Google</label><input id="google" type="password" placeholder="Paste the secret address in iCal format" autocomplete="off"><button class="go">Connect</button><button class="how" type="button">How?</button><p></p></form>
-    <form class="source" data-id="outlook"><label for="outlook">Outlook</label><input id="outlook" type="password" placeholder="Paste the published ICS link" autocomplete="off"><button class="go">Connect</button><button class="how" type="button">How?</button><p></p></form>
-    <div class="help"><span>These links are private. Notch encrypts them and keeps them on this computer.</span></div>
-  </div>
+  <form class="page" id="add" autocomplete="off"><div class="panel">
+    <div class="row heading"><button type="button" class="icon" data-act="closePanel" id="addBack" aria-label="Back"></button><h2>New task</h2></div>
+    <input id="addTitle" maxlength="80" placeholder="What do you want to do?" aria-label="Task name">
+    <div class="row spaced"><label class="grow"><small>Start time</small><input type="time" id="addTime"></label><label class="grow"><small>Minutes</small><input type="number" id="addMin" min="1" max="480" value="25"></label></div>
+    <div class="actions"><button class="primary">Add to today</button></div>
+  </div></form>
 
-</div>
-</div>
+  <div class="page" id="calendar"><div class="panel">
+    <div class="between heading"><h2>Your calendars</h2><button type="button" class="soft short" data-act="closePanel">Done</button></div>
+    <form class="source" data-id="google" autocomplete="off"><label for="google">Google</label><input id="google" type="password" placeholder="Paste the secret address in iCal format"><button class="soft short go">Connect</button><button class="quiet short how" type="button">How?</button><p></p></form>
+    <form class="source" data-id="outlook" autocomplete="off"><label for="outlook">Outlook</label><input id="outlook" type="password" placeholder="Paste the published ICS link"><button class="soft short go">Connect</button><button class="quiet short how" type="button">How?</button><p></p></form>
+    <p class="small spaced">These links are private. Notch encrypts them and keeps them on this computer.</p>
+  </div></div>
+
+</section>
+<button type="button" class="handle" data-act="collapse" aria-label="Close" tabindex="-1"></button>
+</div></div></main>
+<div id="notice" role="status"></div>
+<script src="icons.js"></script>
+<script src="ui.js"></script>
 <script src="panel.js"></script>
 </body>
 </html>

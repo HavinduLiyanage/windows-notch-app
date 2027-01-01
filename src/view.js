@@ -1,173 +1,195 @@
 'use strict';
-const $ = (id) => document.getElementById(id);
-const two = (n) => String(n).padStart(2, '0');
-let state = null;
+// The notch window: the small notch, alerts, and every screen where you do not type.
+const root = $('#notch'), content = $('#content');
+const PANELS = ['note', 'ask', 'calendar', 'add'];
+const TONE = { needs: 'yellow', working: 'blue', done: 'green', quiet: 'muted' };
+const dot = (job) => `<i class="signal ${TONE[job?.state] || 'muted'}"></i>`;
+const panel = (body) => `<div class="panel">${body}</div>`;
+const value = (v) => `data-value="${clean(v)}"`;
+const minutes = (t) => t.steps.slice(t.at).reduce((sum, s) => sum + s.min, 0);
+const isOpen = (t) => t.at < t.steps.length;
+const nowTask = () => (S.work.mode === 'idle' ? null : S.work.task);
+const active = () => ['run', 'paused', 'next'].includes(S.work.mode);
+const nextTask = () => S.work.list.find((t) => t.id === S.work.next) || null;
+const jobs = () => S.jobs.filter((j, i) => !i || j.state !== 'quiet');
+const say = (j) => (j.state === 'needs' ? 'Claude needs you' : j.state === 'working' ? 'Claude is working' : j.state === 'done' ? 'Claude has finished' : 'Claude is quiet');
+const stepWords = (j) => (j.steps.length ? (j.at2 < 0 ? `${j.steps.length} of ${j.steps.length}` : `${j.at2 + 1} of ${j.steps.length}`) : '');
 
-function clockText(date) {
-  const h = date.getHours();
-  return (state?.clock24 ?? true) ? `${two(h)}:${two(date.getMinutes())}` : `${h % 12 || 12}:${two(date.getMinutes())}`;
-}
-function fill(id, r, left) {
-  const round = 2 * Math.PI * r;
-  $(id).style.strokeDasharray = `${round * left / 100} ${round}`;
-  $(id).style.visibility = left > 0 ? 'visible' : 'hidden';
-}
-function span(seconds) {
-  const minutes = Math.max(1, Math.ceil(seconds / 60)), hours = Math.floor(minutes / 60), days = Math.floor(hours / 24);
-  if (days) return `${days} d ${hours % 24} h`;
-  return hours ? `${hours} h ${minutes % 60} min` : `${minutes} min`;
-}
-function when(seconds, now) {
-  const date = new Date(seconds * 1000);
-  const day = date.toDateString() === now.toDateString() ? '' : date.toLocaleDateString('en-GB', { weekday: 'long' }) + ', ';
-  return day + clockText(date);
-}
-function ago(seconds) {
-  if (seconds < 90) return 'just now';
-  return span(seconds - 59) + ' ago';
+// ---- Small
+function small() {
+  const w = S.work, rest = w.mode === 'break', job = jobs().find((j) => j.state === 'needs' || j.state === 'working'), timing = rest || active(), alone = job && !timing;
+  const label = rest ? (w.over ? 'Break is over' : 'Break') : active() ? w.task.steps[Math.min(w.task.at, w.task.steps.length - 1)].name : alone ? (job.state === 'needs' ? 'Claude needs you' : job.steps.length ? `Claude, step ${stepWords(job)}` : 'Claude is working') :
+    S.usage.session.state === 'live' ? percent() : S.usage.session.state === 'reset' ? 'New' : new Date().toLocaleDateString('en-US', { weekday: 'short', day: 'numeric' });
+  const mark = S.dot && !alone ? `<i class="signal ${TONE[S.dot]}"></i>` : timing && job ? dot(job) : '';
+  return [timing ? 316 : alone ? 250 : 188, `<div class="compact row">${alone ? dot(job) : timing ? img : rings(17)}<span class="clip grow">${clean(label)}</span>${timing ? `<span data-timer class="${rest ? 'green' : 'accent'}"></span>` : ''}${mark}<span class="time" data-clock></span></div>`];
 }
 
-function tick() {
-  const now = new Date();
-  $('restTime').textContent = $('time').textContent = clockText(now);
-  $('seconds').textContent = two(now.getSeconds());
-  $('date').textContent = now.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'long' });
-}
-
-function limit(win, name, suffix, now) {
-  if (win.state === 'live') {
-    $(name + 'Text').textContent = `${win.left}% left ${suffix}`;
-    $(name + 'Reset').textContent = `Resets in ${span(win.resetsAt - now / 1000)}, ${name === 'week' ? '' : 'at '}${when(win.resetsAt, now)}`;
-  } else {
-    $(name + 'Text').textContent = win.state === 'reset' ? `New limit ${suffix}` : `No number ${suffix}`;
-    $(name + 'Reset').textContent = win.state === 'reset' ? `Reset ${name === 'week' ? '' : 'at '}${when(win.resetsAt, now)}` : 'Comes with the next message';
-  }
-}
-
-function draw() {
-  if (!state) return;
-  const now = new Date(), { session, week, savedAt } = state.usage, open = state.mode === 'open';
-  $('shell').dataset.mode = state.mode;
-  $('shell').classList.toggle('low', session.state === 'live' && session.left <= 20);
-  const has = session.state !== 'none' || week.state !== 'none';
-  const show = has && !state.message;
-  $('limits').hidden = !show;
-  $('setup').hidden = show;
-
-  fill('mini', 7, session.state === 'live' ? session.left : 0);
-  $('miniText').textContent = session.state === 'live' ? session.left + '%' : session.state === 'reset' ? 'New' :
-    now.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric' });
-  fill('outer', 52, open && session.state === 'live' ? session.left : 0);
-  fill('inner', 36, open && week.state === 'live' ? week.left : 0);
-  $('ringText').textContent = session.state === 'live' ? session.left + '%' : session.state === 'reset' ? 'New' : '-';
-  limit(session, 'session', 'now', now);
-  limit(week, 'week', 'this week', now);
-
-  const connected = state.connection === 'connected';
-  $('setupTitle').textContent = state.message ? 'Claude usage' : connected ? 'Waiting for the first numbers' : 'See your Claude limits here';
-  $('setupText').textContent = state.message || (connected ? 'Open Claude Code in a terminal and send a message.' : 'This adds a status line and alerts to Claude Code. Notch makes a copy of your settings first.');
-  $('connect').hidden = connected || Boolean(state.message);
-  $('foot').textContent = show && savedAt ? `Claude numbers updated ${ago(now / 1000 - savedAt)}` : '';
-
-  const u = state.update, ready = u?.state === 'ready';
-  $('hint').hidden = ready;
-  $('updateNow').hidden = !ready;
-  if (ready) $('updateNow').textContent = `Restart to update to ${u.version}`;
-  const words = { checking: 'Looking for updates', newest: `You have the newest version, ${state.version}`, loading: `Downloading version ${u?.version}`, failed: 'Could not check for updates' };
-  if (u?.asked && words[u.state]) $('foot').textContent = words[u.state];
-
-  const b = state.battery;
-  $('battery').hidden = !b;
-  if (b) {
-    $('batteryText').textContent = b.level + '%';
-    $('charge').setAttribute('width', Math.max(1.5, 18 * b.level / 100));
-    $('battery').classList.toggle('low', b.level <= 20 && !b.charging);
-    $('battery').classList.toggle('charging', b.charging);
-  }
-  drawMeeting(now);
-  drawTask(now);
-  drawAlert(now);
-  tick();
-}
-
-function drawMeeting(now) {
-  const { meeting, calendars } = state, all = Object.values(calendars), connected = all.some((c) => c.connected);
-  $('meeting').hidden = !connected;
-  $('calendars').hidden = connected;
-  if (!connected) return;
-  const problem = Object.entries(calendars).filter(([, c]) => c.connected && c.problem).map(([id]) => id[0].toUpperCase() + id.slice(1));
-  const loading = all.some((c) => c.connected && !c.readAt && !c.problem);
-  $('meetingTitle').textContent = meeting ? meeting.title : loading ? 'Reading your calendars' : 'No more meetings this week';
-  const left = meeting && Math.ceil((meeting.start - now) / 60000);
-  const text = !meeting ? '' : left <= 0 ? `Now, until ${when(meeting.end / 1000, now)}` : left < 60 ? `In ${left} min, at ${when(meeting.start / 1000, now)}` : `${new Date(meeting.start).toDateString() === now.toDateString() ? 'Today, ' : ''}${when(meeting.start / 1000, now)}`;
-  const other = Object.entries(calendars).filter(([, c]) => !c.connected).map(([id]) => id[0].toUpperCase() + id.slice(1));
-  $('addCalendar').hidden = !other.length;
-  $('addCalendar').textContent = `Add ${other.join(' and ')}`;
-  $('meetingText').textContent = problem.length ? `${text ? text + '. ' : ''}${problem.join(' and ')} not updated` : text;
-  $('join').hidden = !meeting?.join || left > 15;
-  if (!$('join').hidden) $('addCalendar').hidden = true;
-}
-
-function drawTask(now) {
-  const { task, alerts, dot } = state;
-  $('dot').hidden = !dot;
-  $('dot').className = dot || '';
-  $('task').hidden = alerts !== 'on';
-  $('alertsOn').hidden = alerts === 'on';
-  $('taskDot').className = task?.state || 'quiet';
-  $('taskTitle').textContent = task ? task.folder : 'Claude Code';
-  const time = task && when(task.at / 1000, now);
-  const more = task?.others ? `, ${task.others} more active` : '';
-  $('taskText').textContent = !task ? 'No task yet' :
-    { needs: 'Needs you', working: `Working since ${time}`, done: `Finished at ${time}`, quiet: `Last active at ${time}` }[task.state] + more;
-  $('shortcut').textContent = state.shortcut;
-  $('askShortcut').textContent = state.talk.running ? 'Thinking' : state.askShortcut;
-}
-
+// ---- Alerts
 const ALERTS = {
-  needs: (a) => ['#ffd27a', 'M15.5 16C15.5 13 17.5 11.5 20 11.5C22.6 11.5 24.5 13.2 24.5 15.6C24.5 19 20 19 20 22.5M20 28.500V28.600', 'Claude needs you', a.folder],
-  done: (a) => ['#7fdcae', 'M12.5 20.5L18 26L28 15', 'Claude has finished', a.folder],
-  limit: (a, now) => ['#ff7a6b', 'M20 11V21M20 28.500V28.600', `${a.left}% left in this limit`, `It resets at ${when(a.resetsAt, now)}`],
-  battery: (a) => ['#ff7a6b', 'M10 15H27V25H10ZM30.500 18.500V21.500M14 19V21', `Battery is at ${a.level}%`, 'Connect the charger'],
-  update: (a) => ['#8fa6ff', 'M20 11V26M13 20L20 27L27 20', 'Update ready', `Notch ${a.version}`],
-  updated: (a) => ['#7fdcae', 'M12.5 20.5L18 26L28 15', 'Notch is updated', `Version ${a.version}`],
-  meeting: (a, now) => ['#8fa6ff', 'M20 11.5V20.5L26 24', a.title, a.start > now ? `Starts in ${Math.max(1, Math.round((a.start - now) / 60000))} min, at ${when(a.start / 1000, now)}` : 'Starts now'],
-  answer: (a) => ['#ffb08a', 'M11 14H29V25H19L14 29V25H11Z', a.ok ? 'Claude answered' : 'Claude could not answer', a.question]
+  needs: (a) => ['yellow', 'Claude needs you', a.folder, ['openClaude', 'Show', a.id]],
+  done: (a) => ['green', 'Claude has finished', a.folder, ['openClaude', 'Show', a.id]],
+  limit: (a) => ['red', `${a.left}% left in this limit`, `It resets at ${when(a.resetsAt * 1000)}`],
+  battery: (a) => ['red', `Battery is at ${a.level}%`, 'Connect the charger'],
+  update: (a) => ['blue', 'Update ready', `Notch ${a.version}`, ['install', 'Restart']],
+  updated: (a) => ['green', 'Notch is updated', `Version ${a.version}`],
+  meeting: (a) => ['blue', a.title, a.start > Date.now() ? `Starts in ${Math.max(1, Math.round((a.start - Date.now()) / 60000))} min, at ${clock(a.start)}` : 'Starts now', a.join && ['join', 'Join', a.join]],
+  task: (a) => ['accent', a.title, 'It is time to start this', ['start', 'Start', a.id]],
+  rest: () => ['green', 'Your break is over', 'Ready when you are', ['resume', 'Go on']],
+  answer: (a) => ['accent', a.ok ? 'Claude answered' : 'Claude could not answer', a.question, ['openAsk', 'Show']]
 };
-function drawAlert(now) {
-  if (!state.alert) return; // keep the old words while it closes
-  const [tone, icon, title, text] = ALERTS[state.alert.kind](state.alert, now);
-  $('alertTone').style.fill = tone;
-  $('alertIcon').setAttribute('d', icon);
-  $('alertTitle').textContent = title;
-  $('alertText').textContent = text;
-  const action = { update: 'Restart', answer: 'Show', meeting: state.alert.join ? 'Join' : '' }[state.alert.kind] || '';
-  $('alertAction').hidden = !action;
-  $('alertAction').textContent = action;
-  $('closeAlert').textContent = state.alert.kind === 'update' ? 'Later' : 'Close';
+function strip() {
+  const [tone, title, text, action] = ALERTS[S.alert.kind](S.alert);
+  return `<div class="strip" role="status"><span class="badge ${tone}">${img}<i></i></span><div class="grow"><b class="clip">${clean(title)}</b><small class="clip">${clean(text)}</small></div>${action ? btn(action[0], action[1], 'primary short', value(action[2] ?? '')) : ''}${btn('closeAlert', S.alert.kind === 'update' ? 'Later' : 'Close', 'soft short')}</div>`;
 }
 
-$('updateNow').addEventListener('click', () => window.notch.installUpdate());
-$('alertAction').addEventListener('click', () => {
-  const { kind, join } = state.alert || {};
-  if (kind === 'update') window.notch.installUpdate();
-  if (kind === 'answer') window.notch.openPanel('ask');
-  if (kind === 'meeting') window.notch.join(join);
-});
-$('join').addEventListener('click', () => window.notch.join(state.meeting?.join));
-$('meeting').addEventListener('click', (event) => { if (!event.target.closest('#join')) window.notch.openPanel('calendar'); });
-$('calendars').addEventListener('click', () => window.notch.openPanel('calendar'));
-$('askOpen').addEventListener('click', () => window.notch.openPanel('ask'));
-$('noteOpen').addEventListener('click', () => window.notch.openPanel('note'));
-$('alertsOn').addEventListener('click', () => window.notch.alertsOn());
+// ---- Screens
+function home() {
+  const w = S.work, t = nowTask() || nextTask(), rest = w.mode === 'break', on = active(), none = !w.list.length;
+  const tag = rest ? 'On a break' : on ? (w.mode === 'paused' ? 'Paused' : 'In focus') : t ? 'Ready to focus' : none ? 'Nothing planned' : 'Tasks done';
+  const title = rest ? 'Take a break' : t ? t.title : none ? 'What is next?' : 'All caught up';
+  const sub = rest ? (w.over ? 'Your break is over' : '<span data-timer></span> left') : on ? `Step ${Math.min(t.at + 1, t.steps.length)} of ${t.steps.length}<i class="dot"></i>${clean(t.steps[Math.min(t.at, t.steps.length - 1)].name)}` :
+    t ? `${clock(t.start)}<i class="dot"></i>${t.steps.length - t.at} step${t.steps.length - t.at === 1 ? '' : 's'}<i class="dot"></i>${length(minutes(t))}` : none ? 'Add a task, or plan your week with Claude' : 'You can close the day';
+  const [act, icon, label, v] = rest ? ['resume', 'Play', w.next ? 'Resume' : 'Go on'] : on ? ['map', 'ArrowRight', 'Open'] : t ? ['start', 'Play', t.at ? 'Go on' : 'Start', t.id] : none ? ['openAdd', 'Plus', 'Add'] : ['end', 'ArrowRight', 'Review'];
+  const view = rest ? ['break'] : t ? ['plan', t.id] : ['today'];
+  return `<div class="hero">${momo(rest)}<div class="grow"><div class="tag">${ico(rest ? 'Coffee' : 'Headphones', 16)} ${tag}</div>
+    ${btn(view[0], `<h1 class="clip">${clean(title)}</h1>${ico('ChevronDown', 17)}`, 'title', value(view[1] ?? ''))}<div class="row meta">${sub}</div></div>
+    ${btn(act, ico(icon, 16) + label, 'primary start', value(v ?? ''))}</div>
+    <div class="twins">${nextEvent()}${claudeTile()}</div>${S.update?.state === 'ready' ? `<div class="note-row"><span class="grow">Notch ${clean(S.update.version)} is ready</span>${btn('install', 'Restart', 'soft short')}</div>` : ''}`;
+}
+function nextEvent() {
+  const all = Object.values(S.calendars), m = S.meeting;
+  if (!all.some((c) => c.connected)) return btn('openCalendar', `<span class="cal blue">${ico('CalendarDays', 20)}</span><span class="grow"><b>Connect your calendars</b><small>Google and Outlook</small></span>${ico('ChevronRight', 17)}`, 'unit');
+  const bad = all.some((c) => c.connected && c.problem), loading = all.some((c) => c.connected && !c.readAt && !c.problem);
+  if (!m) return `<div class="unit"><span class="cal blue">${ico('CalendarDays', 20)}</span><div class="grow"><b>${loading ? 'Reading your calendars' : 'No more events'}</b><small>${bad ? 'A calendar is not updated' : 'In the next 7 days'}</small></div></div>`;
+  const wait = Math.ceil((m.start - Date.now()) / 60000), text = wait <= 0 ? `Now, until ${clock(m.end)}` : wait < 60 ? `In ${wait} min, at ${clock(m.start)}` : `${sameDay(m.start, Date.now()) ? 'Today' : new Date(m.start).toLocaleDateString('en-US', { weekday: 'long' })}, ${clock(m.start)}`;
+  return `<div class="unit"><span class="cal blue">${ico(m.join ? 'Video' : 'CalendarDays', 20)}</span><div class="grow"><b class="clip">${clean(m.title)}</b><small class="clip">${text}${bad ? ', not updated' : ''}</small></div>${m.join ? btn('join', 'Join', 'soft short', value(m.join)) : ''}</div>`;
+}
+function claudeTile() {
+  const tile = (act, title, text, mark) => btn(act, `${mark}<span class="grow"><b class="clip">${clean(title)}</b><small class="clip">${clean(text)}</small></span>${ico('ChevronRight', 17)}`, 'unit');
+  const spark = `<span class="cal accent">${claudeMark}</span>`;
+  if (S.alerts !== 'on') return tile(S.connection === 'free' ? 'connect' : 'alertsOn', S.connection === 'free' ? 'Connect Claude Code' : 'Turn on Claude alerts', 'See what Claude does', spark);
+  const j = S.jobs[0];
+  if (!j) return tile('claude', 'Claude Code', 'No work yet', spark);
+  return tile('claude', say(j), j.state === 'working' ? [stepWords(j), j.doing || j.folder].filter(Boolean).join(', ') : j.goal || j.folder, dot(j));
+}
+const nav = () => `<nav aria-label="Shortcuts" class="tabs">${btn('today', ico('CalendarDays') + 'Today', '')}${btn('openNote', ico('SquarePen') + 'Quick note', '')}${btn('openAsk', claudeMark + (S.talk.running ? 'Claude is thinking' : 'Ask Claude'), '')}</nav>`;
 
-window.notch.onState((next) => { state = next; draw(); });
-$('connect').addEventListener('click', () => window.notch.connect());
-$('closeAlert').addEventListener('click', () => window.notch.closeAlert());
-addEventListener('contextmenu', (event) => { event.preventDefault(); window.notch.menu(); });
+function today() {
+  const w = S.work, now = Date.now(), live = nowTask();
+  const rows = [...w.list.map((t) => ({ ...t, task: true })), ...S.agenda].sort((a, b) => Number(Boolean(b.allDay)) - Number(Boolean(a.allDay)) || a.start - b.start).map((t) => {
+    const done = t.task ? !isOpen(t) : !t.allDay && t.end <= now, here = live?.id === t.id, big = here || (!live && t.id === w.next && t.task);
+    const label = `${t.allDay ? '<span class="whole">All day</span>' : `<span class="num">${clock(t.start)}</span>`}<span class="${done ? 'green' : t.task ? 'accent' : 'blue'}">${ico(done ? 'CircleCheck' : t.task ? 'Target' : t.join ? 'Video' : 'CalendarDays', 16)}</span><span class="grow clip ${done ? 'done' : ''}">${clean(t.title)}</span>`;
+    const action = t.task ? (done ? '' : here ? btn(w.mode === 'break' ? 'break' : 'map', 'Open', 'primary short') : btn('start', t.at ? 'Go on' : 'Start', (big ? 'primary' : 'soft') + ' short', value(t.id))) : t.join && !done ? btn('join', 'Join', 'soft short', value(t.join)) : '';
+    return `<div class="row agenda ${big ? 'sel' : ''}">${t.task ? btn('plan', label, 'grow left', value(t.id)) : `<div class="grow left">${label}</div>`}<small>${done ? 'Done' : t.task ? length(minutes(t)) : ''}</small>${action}</div>`;
+  }).join('');
+  const tools = `<div class="row">${ib('openAdd', 'Plus', 'New task')}${btn('end', 'End the day', 'soft short')}</div>`;
+  return panel(heading(`Today <small>${w.total ? `${w.done} of ${w.total} tasks done` : ''}</small>`, tools) +
+    (rows ? `<div class="list">${rows}</div>` : '<div class="box">Nothing is planned for today. Press the plus to add a task, or plan your week with Claude and put the tasks in your calendar.</div>') +
+    (rows && !w.total ? '<p class="small spaced">No tasks yet. Press the plus to add one. A calendar event is a task when its description has steps.</p>' : ''));
+}
 
-(function everySecond() { tick(); setTimeout(everySecond, 1000 - Date.now() % 1000 + 5); })();
+function track(list, at, mine) {
+  const first = Math.min(Math.max(0, at - 2), Math.max(0, list.length - 5));
+  return `<div class="path ${mine ? '' : 'robot'}">${list.slice(first, first + 5).map((s, j) => {
+    const i = first + j, cls = `node ${s.done ? 'passed' : i === at ? 'now' : 'later'}`, inside = `<span>${s.done ? ico('Check', 14) : i + 1}</span><em>${clean(s.name)}</em>`;
+    return mine && s.done ? btn('back', inside, cls, `${value(i)} title="Go back to this step"`) : `<div class="${cls}">${inside}</div>`;
+  }).join('')}</div>`;
+}
+function map() {
+  const w = S.work, t = w.task, step = t.steps[t.at], paused = w.mode === 'paused', j = S.jobs[0];
+  return panel(heading(clean(t.title), btn('claude', `${dot(j)}Claude ${ico('ChevronRight', 14)}`, 'soft short')) +
+    (t.goal ? `<div class="small goal two">Finish line: ${clean(t.goal)}</div>` : '') + track(t.steps.map((s, i) => ({ name: s.name, done: i < t.at })), t.at, true) +
+    `<div class="unit work"><div class="grow"><b class="accent">Step ${t.at + 1}. ${clean(step.name)}</b><small class="two">${clean(w.tip || step.how || 'Do only this step now')}</small></div>
+    <div class="digits"><div class="timer" data-timer></div><small data-budget></small></div>${ib('pause', paused ? 'Play' : 'Pause', paused ? 'Go on' : 'Pause')}</div>
+    <div class="actions">${btn('help', ico('CircleHelp', 16) + 'I am stuck')}${btn('rest', ico('Coffee', 16) + 'Take a break')}${btn('done', ico('Check', 16) + 'Step done', 'primary')}</div>`);
+}
+function plan() {
+  const t = S.work.list.find((x) => x.id === S.selected);
+  if (!t) return today();
+  const live = nowTask()?.id === t.id, steps = t.steps.map((s, i) => `<div class="slot row ${i === t.at ? 'sel' : ''}">${ico(i < t.at ? 'CircleCheck' : i === t.at ? 'Target' : 'CircleDashed', 17)}<div class="grow">${clean(s.name)}${s.how ? `<div class="small">${clean(s.how)}</div>` : ''}</div><small>${s.min} min</small></div>`).join('');
+  const go = !isOpen(t) ? btn('today', 'Back to today', 'primary') : live ? btn(S.work.mode === 'break' ? 'break' : 'map', 'Open', 'primary') : btn('start', active() ? 'Change to this task' : 'Start', 'primary', value(t.id));
+  return panel(heading(clean(t.title), btn('today', 'Today', 'soft short')) + (t.goal ? `<p class="small goal two">Finish line: ${clean(t.goal)}</p>` : '') + `<div class="list">${steps}</div><div class="actions">${t.own && !live ? btn('removeTask', ico('Trash2', 16) + 'Delete', 'soft', value(t.id)) : ''}${go}</div>`);
+}
+function claude() {
+  const list = jobs(), j = list[S.job % Math.max(1, list.length)], back = S.work.mode === 'break' ? btn('break', 'Back to my break') : active() ? btn('map', 'Back to my task') : btn('today', 'Today');
+  if (S.alerts !== 'on') return panel(heading('Claude Code') + `<div class="box">${clean(S.message) || 'Connect Claude Code to see here what it does, and to get an alert when it needs you.'}</div><div class="actions">${back}${btn(S.connection === 'free' ? 'connect' : 'alertsOn', 'Connect', 'primary')}</div>`);
+  const ask = S.planSetting === 'off' ? `<div class="note-row"><span class="grow">See the plan of Claude here<small class="field">Notch saves the start of your messages and the steps on this computer. Claude Code must start again.</small></span>${btn('plan-on', 'Turn on', 'soft short')}</div>` : '';
+  if (!j) return panel(heading('Claude Code') + `<div class="box">${clean(S.message) || 'No work yet. Start Claude Code and send a message.'}</div>${ask}<div class="actions">${back}</div>`);
+  const needs = j.state === 'needs', tone = TONE[j.state], step = j.steps[j.at2];
+  const text = needs ? 'It waits for your answer' : j.state === 'done' ? 'Read the answer in the Claude window' : j.state === 'quiet' ? `Last active at ${when(j.at)}` : j.doing || step?.doing || 'Thinking';
+  return panel(heading(clean(j.goal || j.folder), list.length > 1 ? btn('job', `Work ${S.job % list.length + 1} of ${list.length} ${ico('ChevronRight', 14)}`, 'soft short') : j.goal ? `<span class="badge2 clip">${clean(j.folder)}</span>` : '') +
+    (j.steps.length ? track(j.steps.map((s) => ({ name: s.name, done: s.state === 'completed' })), j.at2 < 0 ? j.steps.length : j.at2, false) : S.planSetting === 'on' ? '<p class="small goal">Claude wrote no plan for this work.</p>' : '') +
+    `<div class="unit work ${needs ? 'waiting' : ''}"><div class="grow"><b class="${tone}">${needs ? 'Claude needs you' : step && j.state === 'working' ? clean(step.name) : say(j)}</b><small class="two">${clean(text)}</small></div>${j.state === 'working' || needs ? `<span class="small" data-since="${step?.since || j.at}"></span>` : ''}</div>${ask}
+    <div class="actions">${back}${btn('openClaude', `${needs ? 'Show and answer' : 'Open Claude'} ${ico('ArrowUpRight', 16)}`, 'primary', value(j.id))}</div>`);
+}
+function win() {
+  const t = S.work.task, step = t && isOpen(t) && t.steps[t.at], next = nextTask();
+  return panel(`<div class="row victory"><span class="green">${ico('CircleCheck', 34)}</span><div class="grow"><h2>${step ? `Step ${t.at} of ${t.steps.length} is done` : 'Task is done'}</h2><small class="clip">${step ? `Next: ${clean(step.name)}, ${step.min} min` : next ? `Next: ${clean(next.title)}` : 'All your tasks are done'}</small></div><div class="actions">${btn('undo', ico('Undo2', 16) + 'Undo')}${btn('rest', 'Break')}${step ? btn('goOn', 'Go on', 'primary') : next ? btn('start', 'Start next', 'primary', value(next.id)) : btn('end', 'End the day', 'primary')}</div></div>`);
+}
+function rest() {
+  const { over, next } = S.work;
+  return panel(`<div class="hero">${momo(true)}<div class="grow"><h2>${over ? 'Your break is over' : 'Take a breather'}</h2><small>${over ? 'Ready when you are' : 'Stand up and drink some water'}</small></div><span data-timer class="timer green"></span></div><div class="actions">${btn('resume', next ? 'Back to work' : 'Go on', 'primary')}</div>`);
+}
+function end() {
+  const w = S.work, left = w.list.filter(isOpen);
+  return panel(heading('Your day', btn('copyWeek', ico('Copy', 15) + 'Copy my week', 'soft short')) + `<div class="grid"><div class="box"><h2>${w.done} of ${w.total}</h2><small>Tasks done</small></div><div class="box"><h2>${length(Math.round(w.focus / 60000))}</h2><small>Focused time</small></div></div>
+    <p class="subhead spaced two">${left.length ? `Still open: ${left.map((t) => clean(t.title)).join(', ')}. Plan ${left.length > 1 ? 'them' : 'it'} again on Sunday.` : w.total ? 'All your tasks are done. That is enough for today.' : 'No tasks today.'}</p><div class="actions">${btn('today', 'Back')}${btn('closeDay', 'Close the day', 'primary')}</div>`);
+}
+const REASONS = ['Where do I start?', 'It is too big', 'I wait for a person', 'I am tired'];
+function help() {
+  const h = S.help, text = h.block === 3 ? 'Take 10 minutes away from the screen. Your place is saved.' : h.busy ? 'Claude is thinking' : h.text;
+  const ready = h.block === 3 || (h.text && h.ok && !h.busy);
+  return panel(heading('What is in the way?', '', 'map') + `<div class="grid">${REASONS.map((r, i) => btn('block', r, i === h.block ? 'soft selected' : 'soft', value(i))).join('')}</div>` +
+    (h.block === null ? '<p class="small spaced">Claude reads your step and gives you one small next move.</p>' : `<div class="box spaced ${h.busy ? 'thinking' : ''}" role="status">${clean(text)}</div><div class="actions">${h.busy ? btn('map', 'Back to my task') : ready ? btn('solve', ['Do that', 'Do this part', 'Copy the message', 'Take a break'][h.block], 'primary') : btn('block', 'Try again', 'primary', value(h.block))}</div>`));
+}
+function usage() {
+  const { session, week, savedAt } = S.usage, known = session.state !== 'none' || week.state !== 'none';
+  const row = (w, name, limit, tone) => `<div class="${tone}">${w.state === 'live' ? `${w.left}% left ${name}` : w.state === 'reset' ? `New limit ${name}` : `No number ${name}`}</div><small class="field">${limit}${w.state === 'live' ? `, resets in ${span(w.resetsAt * 1000 - Date.now())}, at ${when(w.resetsAt * 1000)}` : ''}</small>`;
+  const text = S.message || (S.connection === 'connected' ? (known ? `Updated ${Date.now() / 1000 - savedAt < 90 ? 'just now' : span(Date.now() - savedAt * 1000) + ' ago'}. The numbers change only while Claude Code runs in a terminal.` : 'Open Claude Code in a terminal and send a message.') : 'This adds a status line and alerts to Claude Code. Notch makes a copy of your settings first.');
+  return panel(heading('Claude usage', S.connection !== 'connected' && !S.message ? btn('connect', 'Connect Claude Code', 'primary short') : '') + `<div class="row" style="gap:25px">${rings(100)}<div class="grow">${row(session, 'now', '5-hour limit', session.left <= 20 ? 'red' : 'accent')}<div style="height:12px"></div>${row(week, 'this week', 'Week limit', 'blue')}</div></div><div class="box spaced">${clean(text)}</div>`);
+}
+function settings() {
+  const p = S.prefs, toggle = (act, label, on, off) => `<div class="slot row"><span class="grow">${label}</span>${btn(act, '', 'switch', `role="switch" aria-label="${label}" aria-checked="${on}" ${off ? 'disabled' : ''}`)}</div>`;
+  const u = S.update, words = { checking: 'Looking for updates', newest: `You have the newest version, ${S.version}`, loading: `Downloading version ${u?.version}`, failed: 'Could not look for updates', ready: `Version ${u?.version} is ready` };
+  return panel(heading('Settings', btn('home', 'Done', 'soft short')) + toggle('hover', 'Open when the mouse is on it', p.hover) + toggle('clock', '12-hour clock', !p.clock24) + toggle('corner', 'Claude usage in the corner of the screen', p.corner) + toggle('share', 'Hide when I share my screen', p.share) +
+    toggle(S.planSetting === 'on' ? 'plan-off' : 'plan-on', 'Show the plan of Claude Code', S.planSetting === 'on', S.planSetting === 'unreadable' || S.alerts !== 'on') +
+    `<div class="slot row"><span class="grow">Break length</span><div class="segment">${[5, 10, 15].map((m) => btn('restLength', `${m} min`, m === p.rest ? 'on' : '', value(m))).join('')}</div></div>
+    <div class="actions">${btn('openCalendar', ico('CalendarDays', 16) + 'Calendars')}${btn('menu', ico('Settings', 16) + 'More settings')}</div>
+    <p class="small spaced">${u?.asked && words[u.state] ? clean(words[u.state]) : [S.shortcut && `${S.shortcut} for a note`, S.askShortcut && `${S.askShortcut} to ask Claude`].filter(Boolean).map(clean).join(', ') || `Version ${clean(S.version)}`}</p>`);
+}
 
+const VIEWS = { home, today, plan, map, claude, win, break: rest, end, help, usage, settings };
+let last = '', lastPage = '';
+function draw() {
+  if (!S) return;
+  const { mode } = S, away = PANELS.includes(mode);
+  root.classList.toggle('away', away);
+  if (away) { last = told = ''; lastPage = mode; return; } // the typing window draws the shape now
+  let page = S.page, width = 620, html;
+  if (page === 'map' && !active()) page = 'home';
+  if (mode === 'rest') [width, html] = small();
+  else if (mode === 'alert' && S.alert) { width = 452; html = strip(); }
+  else html = header(page) + `<section class="stage">${VIEWS[page]()}</section>${page === 'home' ? nav() : ''}${btn('collapse', '', 'handle', 'aria-label="Close" tabindex="-1"')}`;
+  const name = mode === 'open' ? page : mode, fresh = name !== lastPage;
+  root.className = `${mode === 'rest' ? 'mini' : mode === 'alert' ? 'alert' : ''} ${mode === 'rest' && !S.prefs.hover ? 'click' : ''}`.trim();
+  root.dataset.page = name;
+  document.documentElement.style.setProperty('--small', width + 'px');
+  if (html !== last) {
+    const list = content.querySelector('.list')?.scrollTop || 0;
+    content.innerHTML = html; last = html;
+    content.classList.toggle('fresh', fresh);
+    if (fresh) content.scrollTop = 0; else if (list && content.querySelector('.list')) content.querySelector('.list').scrollTop = list;
+  }
+  lastPage = name;
+  tick();
+  notice();
+  fit(width, mode);
+}
+root.addEventListener('pointerdown', () => window.notch.act('touch'));
+root.addEventListener('click', () => { if (S?.mode === 'rest') window.notch.act('open'); });
+new ResizeObserver(() => { if (S && !PANELS.includes(S.mode)) fit(S.mode === 'rest' ? small()[0] : S.mode === 'alert' ? 452 : 620, S.mode); }).observe(content);
+
+window.notch.onState((next) => { S = next; draw(); });
 navigator.getBattery?.().then((b) => {
   const report = () => window.notch.battery({ level: Math.round(b.level * 100), charging: b.charging });
   for (const name of ['levelchange', 'chargingchange']) b.addEventListener(name, report);

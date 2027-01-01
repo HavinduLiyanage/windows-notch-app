@@ -8,9 +8,11 @@ const path = require('node:path');
 const WAIT = 4 * 60000;
 const STYLE = 'You answer inside a very small window on the desktop. Answer in plain text without Markdown. Keep it short: a few sentences, or a short list with hyphens. Use simple words. You cannot open or change files here. If the person asks for work on files or code, say that they can use the Open in terminal button.';
 
-const args = (session) => [
-  '-p', '--output-format', 'json', '--tools', 'WebSearch', '--allowedTools', 'WebSearch', '--permission-mode', 'dontAsk',
-  '--strict-mcp-config', '--max-turns', '8', '--append-system-prompt', STYLE, ...(session ? ['--resume', session] : [])
+const STUCK = 'You help a person who is stuck in one step of a task. Use the plan that they give you. Answer with one short sentence in simple words, without Markdown and without quotation marks. Do not ask a question back.';
+
+const args = (session, { web = true, style = STYLE } = {}) => [
+  '-p', '--output-format', 'json', '--tools', web ? 'WebSearch' : '', ...(web ? ['--allowedTools', 'WebSearch'] : []), '--permission-mode', 'dontAsk',
+  '--strict-mcp-config', '--max-turns', '8', '--append-system-prompt', style, ...(session ? ['--resume', session] : [])
 ];
 const isSession = (id) => /^[0-9a-f-]{20,40}$/i.test(id || '');
 
@@ -45,7 +47,7 @@ function read(out) {
 }
 
 // Gives { ok, text, session }. stop() ends it.
-function ask(question, { session, folder, bin }) {
+function ask(question, { session, folder, bin, stuck }) {
   let child, stopped = false;
   const answer = (async () => {
     const program = bin || await find();
@@ -54,7 +56,7 @@ function ask(question, { session, folder, bin }) {
     fs.mkdirSync(folder, { recursive: true });
     return new Promise((done) => {
       let out = '', problem = '';
-      child = open(program, args(isSession(session) ? session : null), { cwd: folder, windowsHide: true, env: { ...process.env, NOTCH_ASK: '1' } });
+      child = open(program, args(isSession(session) ? session : null, stuck ? { web: false, style: STUCK } : {}), { cwd: folder, windowsHide: true, env: { ...process.env, NOTCH_ASK: '1' } });
       const timer = setTimeout(() => { problem = 'This took too long, so Notch stopped it.'; end(child); }, WAIT);
       child.stdout.on('data', (d) => { out += d; });
       child.stderr.on('data', (d) => { if (problem.length < 2000) problem += d; });

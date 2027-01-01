@@ -10,25 +10,32 @@ const foreground = require('./foreground');
 const updates = require('./updates');
 const calendar = require('./calendar');
 const claudeAsk = require('./ask');
+const plan = require('./plan');
+const { Work, dayOf } = require('./work');
 const { inside, Hover, BatteryAlert, limitAlert, windowX } = require('./rules');
 
-const WIN = { width: 680, height: 316 };
-const SIZES = { rest: [188, 32], open: [620, 290], alert: [440, 72], note: [620, 160], ask: [620, 168], calendar: [620, 270] };
-const PANELS = ['note', 'ask', 'calendar'];
-const ALERT_TIME = { needs: 10000, done: 6000, limit: 8000, battery: 8000, update: 12000, updated: 6000, meeting: 20000, answer: 10000 };
+const WIN = { width: 680, height: 600 };
+const REST = { width: 188, height: 32 };
+const PANELS = ['note', 'ask', 'calendar', 'add'];
+const PAGES = ['home', 'today', 'plan', 'map', 'claude', 'win', 'break', 'end', 'help', 'usage', 'settings'];
+const ALERT_TIME = { needs: 10000, done: 6000, limit: 8000, battery: 8000, update: 12000, updated: 6000, meeting: 20000, answer: 10000, task: 20000, rest: 20000 };
 const SHORTCUTS = { note: ['Ctrl+Alt+N', 'Ctrl+Alt+J'], ask: ['Ctrl+Alt+A', 'Ctrl+Alt+K'] };
 const HELP = { google: 'https://support.google.com/calendar/answer/37648', outlook: 'https://support.microsoft.com/office/share-your-calendar-in-outlook-com-or-outlook-on-the-web-7ecef8ae-139c-40d9-bae2-a23977ee58d5' };
 
 app.commandLine.appendSwitch('disable-component-update');
 const dir = app.getPath('userData');
 const file = (name) => path.join(dir, name);
-const claudeSettings = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'settings.json');
+const claudeHome = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), claudeSettings = path.join(claudeHome, 'settings.json');
 const obsidianFile = path.join(app.getPath('appData'), 'obsidian', 'obsidian.json');
 
-const defaults = { clock24: true, position: 'centre', hideFromShare: true, known: {}, toldLimit: null, sessions: {}, notesFolder: null, version: null, shortcut: SHORTCUTS.note[0], askShortcut: SHORTCUTS.ask[0], calendars: {} };
-let store = defaults, win, panel, tray, mode = 'rest', battery = null, connection = 'free', alerts = 'off', message = '';
+const defaults = { clock24: true, position: 'centre', hideFromShare: true, known: {}, toldLimit: null, sessions: {}, notesFolder: null, version: null, shortcut: SHORTCUTS.note[0], askShortcut: SHORTCUTS.ask[0], calendars: {}, hover: true, corner: false, rest: 5, work: null, beat: 0 };
+let store = defaults, win, panel, ring, tray, work = new Work(), mode = 'rest', battery = null, connection = 'free', alerts = 'off', planSetting = 'off', message = '';
 let quitting = false, alertTimer, alertNow = null, waiting = [], unseen = null, pinnedUntil = 0, busy = false, typingIn = null, shortcutOk = {}, firstRun = false, updater = null, updateTold = null;
-const meetings = { google: null, outlook: null }, calendarInfo = {}, toldMeetings = new Set();
+const found = { google: null, outlook: null }, calendarInfo = {}, toldMeetings = new Set(), toldTasks = new Set(), claudeWindows = new Map();
+// page: the screen in the open notch. peek: it opened under the mouse and nothing was clicked yet, so it closes when the mouse leaves.
+let page = 'home', selected = null, jobAt = 0, peek = false, outside = 0, lastAct = 0, notice = '', noticeTimer, size = { ...REST }, sizeMode = 'rest', fromPage = null;
+let help = { block: null, busy: false, text: '', ok: true, job: null };
+const clicks = new Map();
 let talk = { question: '', answer: '', ok: true, session: null, running: null, since: 0 };
 const hover = new Hover(), batteryAlert = new BatteryAlert();
 
@@ -55,29 +62,44 @@ function save() {
 
 // The status line script changes these files after each answer, so they show that a session is alive.
 function signs() {
-  const found = {};
+  const times = {};
   for (const id of Object.keys(store.sessions)) {
-    try { found[id] = fs.statSync(file(`seen-${id}.txt`)).mtimeMs; } catch { /* no answer yet */ }
+    try { times[id] = fs.statSync(file(`seen-${id}.txt`)).mtimeMs; } catch { /* no answer yet */ }
   }
-  return found;
+  return times;
 }
 
+const all = () => calendar.join([found.google || [], found.outlook || []]);
+function claudeJobs() {
+  if (alerts !== 'on') return [];
+  return activity.jobs(store.sessions, signs(), Date.now()).filter((j, i) => !i || j.state !== 'quiet').slice(0, 9).map(({ path: file, ...j }) => ({
+    ...j, at2: plan.current(j.steps), doing: j.state === 'working' && planSetting === 'on' ? plan.doing(file, path.join(claudeHome, 'projects')) : null }));
+}
 function send() {
   if (!win || win.isDestroyed()) return;
-  const task = alerts === 'on' ? activity.summary(store.sessions, signs(), Date.now()) : null;
-  if (unseen === 'needs' && task?.state !== 'needs') unseen = null;
+  const now = Date.now(), jobs = claudeJobs(), events = all();
+  if (unseen === 'needs' && jobs[0]?.state !== 'needs') unseen = null;
   const state = {
-    mode, clock24: store.clock24, battery, connection, alerts, message, task, alert: alertNow,
-    dot: task?.state === 'needs' ? 'needs' : unseen,
+    mode, page, selected, job: jobAt, jobs, help: { block: help.block, busy: help.busy, text: help.text, ok: help.ok }, notice, message,
+    prefs: { clock24: store.clock24, hover: store.hover, corner: store.corner, share: store.hideFromShare, rest: store.rest },
+    battery, connection, alerts, planSetting, alert: alertNow, dot: jobs[0]?.state === 'needs' ? 'needs' : unseen,
     shortcut: shortcutOk.note ? store.shortcut.replaceAll('+', ' + ') : '', askShortcut: shortcutOk.ask ? store.askShortcut.replaceAll('+', ' + ') : '',
-    meeting: calendar.next(calendar.join([meetings.google || [], meetings.outlook || []]), Date.now()),
+    work: work.view(now),
+    agenda: events.filter((e) => !e.plan && (e.allDay ? e.start <= now && e.end > now : dayOf(e.start) === dayOf(now))).map(({ id, title, start, end, allDay, join }) => ({ id, title, start, end, allDay, join })),
+    meeting: calendar.next(events.filter((e) => !e.allDay && !e.plan), now),
     calendars: Object.fromEntries(Object.keys(calendar.SOURCES).map((id) => [id, { connected: Boolean(store.calendars[id]), ...calendarInfo[id] }])),
     talk: { question: talk.question, answer: talk.answer, ok: talk.ok, running: Boolean(talk.running), since: talk.since, canContinue: Boolean(talk.session) },
     notes: store.notesFolder ? { file: notes.FILE, folder: path.basename(store.notesFolder) } : null,
     update: updater && { ...updater.info }, version: app.getVersion(),
-    usage: usage.view(store.known, Date.now() / 1000)
+    usage: usage.view(store.known, now / 1000)
   };
-  for (const w of [win, panel]) if (w && !w.isDestroyed()) w.webContents.send('state', state);
+  for (const w of [win, panel, ring]) if (w && !w.isDestroyed()) w.webContents.send('state', state);
+}
+function say(text) {
+  clearTimeout(noticeTimer);
+  notice = text;
+  noticeTimer = setTimeout(() => { notice = ''; send(); }, 3000);
+  send();
 }
 
 function setMode(next) {
@@ -86,20 +108,36 @@ function setMode(next) {
   mode = next;
   if (PANELS.includes(last) && !PANELS.includes(mode)) hidePanel();
   if (last === 'alert') { clearTimeout(alertTimer); alertNow = null; }
-  // When the notch is small, clicks go to the app behind it.
-  win.setIgnoreMouseEvents(mode === 'rest' || PANELS.includes(mode));
-  if (PANELS.includes(mode)) place();
-  if (mode === 'open') unseen = null;
+  outside = 0;
+  if (mode === 'open') { unseen = null; foreground.pressed(); }
   else message = '';
+  if (mode === 'rest') { work.settle(Date.now()); notice = ''; peek = false; }
+  letClicksPass();
   send();
   if (mode === 'rest' && waiting.length) setTimeout(nextAlert, 600);
+}
+// The screen that opens by itself.
+function mainPage() {
+  if (work.mode === 'break') return 'break';
+  if (work.active) return 'map';
+  return alerts === 'on' && claudeJobs()[0]?.state === 'needs' ? 'claude' : 'home';
+}
+function show(next, { hovered = false } = {}) {
+  if (!PAGES.includes(next)) return;
+  if (page === 'win' && next !== 'win') work.settle(Date.now());
+  if ((next === 'map' || next === 'help') && !work.active) next = 'home';
+  if (next === 'break' && work.mode !== 'break') next = 'home';
+  if (next !== 'help') stopHelp();
+  page = next; peek = hovered; outside = 0; lastAct = Date.now();
+  if (!win.isVisible()) win.showInactive();
+  if (mode === 'open') send(); else setMode('open');
 }
 
 // ---- Alerts
 function addAlert(alert) {
   if (alert.kind === 'done' || alert.kind === 'needs') {
     // While the notch is open you can already see it.
-    if (mode === 'open') return send();
+    if (mode === 'open' && ['home', 'claude'].includes(page)) return send();
     unseen = alert.kind;
   }
   waiting = waiting.filter((w) => w.kind !== alert.kind);
@@ -108,7 +146,7 @@ function addAlert(alert) {
 }
 function nextAlert() {
   if (mode !== 'rest' || !waiting.length || !win.isVisible()) return send();
-  waiting = waiting.filter((w) => w.kind !== 'meeting' || w.start > Date.now() - 10 * 60000);
+  waiting = waiting.filter((w) => (w.kind !== 'meeting' || w.start > Date.now() - 10 * 60000) && (w.kind !== 'task' || (work.mode === 'idle' && work.find(w.id, Date.now()))) && (w.kind !== 'rest' || work.mode === 'break'));
   if (!waiting.length) return send();
   waiting.sort((a, b) => Number(b.kind === 'needs') - Number(a.kind === 'needs'));
   alertNow = waiting.shift();
@@ -125,26 +163,49 @@ function endAlert(time) {
 }
 
 // ---- Window and mouse
+// The window is bigger than the black shape. The screen tells the real size of the shape.
 function notchBox() {
-  const [x, y] = win.getPosition(), [width, height] = SIZES[mode];
-  return { x: x + (WIN.width - width) / 2, y, width, height };
+  const [x, y] = win.getPosition(), box = sizeMode === mode ? size : mode === 'rest' ? REST : { width: 620, height: 60 };
+  return { x: x + (WIN.width - box.width) / 2, y, width: box.width, height: box.height };
 }
 function place() {
   if (!win || win.isDestroyed()) return;
-  const area = screen.getPrimaryDisplay().bounds;
-  const box = { x: windowX(area, WIN.width, store.position), y: area.y, ...WIN };
+  const area = screen.getPrimaryDisplay().bounds, box = { x: windowX(area, WIN.width, store.position), y: area.y, ...WIN };
   win.setBounds(box);
-  panel?.setBounds({ ...box, height: (SIZES[PANELS.includes(mode) ? mode : 'note'])[1] + 12 });
+  panel?.setBounds(box);
+  ring?.setBounds({ x: area.x + area.width - 92, y: area.y + area.height - 92, width: 72, height: 72 });
 }
+// Clicks beside the black shape, and all clicks on the small notch, go to the app behind it.
+function letClicksPass(over = inside(screen.getCursorScreenPoint(), notchBox())) {
+  for (const [w, on] of [[win, !PANELS.includes(mode) && over && (mode !== 'rest' || !store.hover)], [panel, PANELS.includes(mode) && over]]) {
+    if (!w || w.isDestroyed() || clicks.get(w) === on) continue;
+    clicks.set(w, on);
+    w.setIgnoreMouseEvents(!on);
+  }
+}
+const stays = () => page === 'end' || (page === 'break' && work.view(Date.now()).over) || (page === 'help' && help.busy);
 function watchMouse() {
   if (!win || win.isDestroyed() || !win.isVisible() || busy) return;
+  const now = Date.now(), over = inside(screen.getCursorScreenPoint(), notchBox());
+  letClicksPass(over);
   if (mode === 'alert' || PANELS.includes(mode)) return; // they stay still, so you can click and type
-  const over = inside(screen.getCursorScreenPoint(), notchBox());
-  if (mode === 'open' && !over && Date.now() < pinnedUntil) return;
-  const open = hover.next(mode === 'open', over, Date.now());
-  if (open && mode === 'rest') setMode('open');
-  if (!open && mode === 'open') setMode('rest');
+  if (mode === 'rest') { if (store.hover && hover.next(false, over, now)) show(mainPage(), { hovered: true }); return; }
+  const pressed = foreground.pressed();
+  if (over) { outside = 0; return; }
+  const before = outside;
+  outside ||= now;
+  if (now < pinnedUntil) return;
+  // Under the mouse it closes when the mouse leaves. After a click it stays, until you click in your app or go away for a while.
+  if (peek ? now - outside >= 260 : (pressed && before && now - lastAct > 400 && page !== 'end') || (!stays() && now - outside > (foreground.ready ? 12000 : 4000))) setMode('rest');
 }
+function watchWork() {
+  const now = Date.now(), what = work.tick(now);
+  if (what) saveWork();
+  if (what === 'step') { if (mode === 'open' && page === 'win') { if (outside) setMode('rest'); else show('map'); } else send(); }
+  if (what === 'break') { if (mode === 'rest' || (mode === 'open' && page === 'break')) show('break'); else addAlert({ kind: 'rest' }); }
+  if (work.mode === 'run' && now - store.beat > 60000) { store.beat = now; save(); }
+}
+function saveWork() { store.work = work.data(); store.beat = Date.now(); save(); }
 
 // ---- Claude Code
 let lastRead = '';
@@ -166,20 +227,22 @@ function readEvents() {
   let names;
   try { names = fs.readdirSync(file('events')).filter((n) => n.endsWith('.json')).sort(); } catch { return; }
   if (!names.length) return;
-  const found = [];
+  const news = [];
   for (const name of names) {
     const full = path.join(file('events'), name);
     try {
       const event = JSON.parse(fs.readFileSync(full, 'utf8').replace(/^\uFEFF/, ''));
       const result = activity.apply(store.sessions, event, Date.now());
+      // You sent this message a moment ago, so the window in front is the window of Claude Code.
+      if (event.event === 'UserPromptSubmit' && Date.now() - event.time < 4000 && !PANELS.includes(mode)) claudeWindows.set(event.session, foreground.current());
       store.sessions = result.sessions;
-      if (result.alert) found.push(result.alert);
+      if (result.alert) news.push({ ...result.alert, id: event.session });
     } catch (error) { log('event: ' + error.message); }
     try { fs.unlinkSync(full); } catch (error) { log('event file: ' + error.message); }
   }
   save();
   send();
-  if (alerts === 'on') found.forEach(addAlert);
+  if (alerts === 'on') news.forEach(addAlert);
 }
 function cleanOld() {
   const old = Date.now() - 7 * 86400000;
@@ -201,6 +264,7 @@ const words = {
 function refresh() {
   connection = claude.status(claudeSettings);
   alerts = claude.alertStatus(claudeSettings);
+  planSetting = claude.planStatus(claudeSettings);
   send();
   drawTray();
 }
@@ -211,16 +275,27 @@ function connect() {
   const result = attempt('connect', () => claude.connect(claudeSettings, dir));
   if (result === 'connected' || result === 'taken') attempt('alerts', () => claude.alertsOn(claudeSettings, dir));
   pinnedUntil = Date.now() + 7000;
-  setMode('open');
+  show('usage');
   message = words[result];
   refresh();
 }
 function alertsOn() {
   const result = attempt('alerts', () => claude.alertsOn(claudeSettings, dir));
-  if (result !== 'on') { message = words[result]; pinnedUntil = Date.now() + 7000; setMode('open'); }
+  if (result !== 'on') { pinnedUntil = Date.now() + 7000; show('claude'); message = words[result]; }
   refresh();
 }
+function setPlan(on) {
+  const result = attempt('plan', () => (on ? claude.planOn(claudeSettings, dir) : claude.planOff(claudeSettings, dir)));
+  refresh();
+  say(result === 'on' ? 'Close Claude Code and open it again' : result === 'off' ? 'The plan is off' : words[result] || words.failed);
+}
+function openClaude(id) {
+  const handle = claudeWindows.get(id);
+  if (handle && foreground.open(handle)) return setMode('rest');
+  say('Send one message in Claude Code first. Then Notch knows its window.');
+}
 function alertsOff() {
+  attempt('plan', () => claude.planOff(claudeSettings, dir));
   attempt('alerts', () => claude.alertsOff(claudeSettings));
   Object.assign(store, { sessions: {} });
   waiting = []; unseen = null;
@@ -244,7 +319,8 @@ function findNotesFolder() {
 // The boxes where you type have their own window, because the notch itself must never take the keyboard from your app.
 function openPanel(name, from = null) {
   if (busy || mode === name) return;
-  if (!PANELS.includes(mode)) typingIn = from || foreground.current();
+  if (!PANELS.includes(mode)) { typingIn = from || foreground.current(); fromPage = mode === 'open' ? page : null; }
+  stopHelp();
   if (!win.isVisible()) win.showInactive();
   if (name === 'note') findNotesFolder();
   setMode(name);
@@ -259,6 +335,12 @@ function hidePanel() {
   panel.hide();
   typingIn = null;
 }
+// Close and Esc go back to the screen where you were. Without one, the notch gets small.
+function closePanel() {
+  if (!PANELS.includes(mode)) return;
+  const back = fromPage === 'win' ? mainPage() : fromPage;
+  if (back) show(back); else setMode('rest');
+}
 // A menu is still open for a moment after a click in it. So this waits until the menu is gone.
 let beforeMenu = null;
 function fromMenu(name) {
@@ -270,7 +352,7 @@ function saveNote(text) {
   let ok = false;
   try { ok = notes.add(store.notesFolder, text); } catch (error) { log('note: ' + error.message); }
   panel.webContents.send('note-result', ok);
-  if (ok) setTimeout(() => { if (mode === 'note') setMode('rest'); }, 1100);
+  if (ok) setTimeout(() => { if (mode === 'note') closePanel(); }, 1100);
 }
 async function chooseFolder() {
   busy = true;
@@ -298,8 +380,8 @@ async function readCalendar(id, link) {
   if (!response.ok) throw new Error(response.status === 404 || response.status === 403 ? 'link' : 'code ' + response.status);
   const text = await response.text();
   if (text.length > 40e6) throw new Error('too big');
-  const now = Date.now();
-  return calendar.meetings(text, { from: now - 3600000, to: now + 8 * 86400000, me: id === 'google' ? calendar.ownerOf(link) : '' });
+  const now = Date.now(), day = new Date(now).setHours(0, 0, 0, 0);
+  return calendar.events(text, { from: day, to: day + 8 * 86400000, me: id === 'google' ? calendar.ownerOf(link) : '' });
 }
 const why = (error) => (error.message === 'link' ? 'The link does not work. Copy it again.' : error.message === 'not a calendar' ? 'This link has no calendar.' : 'Could not read it. Check the internet connection.');
 async function readCalendars() {
@@ -307,40 +389,42 @@ async function readCalendars() {
     if (!store.calendars[id]) continue;
     try {
       const { result } = await safeStorage.decryptStringAsync(Buffer.from(store.calendars[id], 'base64'));
-      const found = await readCalendar(id, result);
+      const list = await readCalendar(id, result);
       if (!store.calendars[id]) continue; // removed while it was loading
-      meetings[id] = found;
-      calendarInfo[id] = { count: found.length, readAt: Date.now() };
+      found[id] = list;
+      calendarInfo[id] = { count: list.length, readAt: Date.now() };
     } catch (error) {
       if (!calendarInfo[id]?.problem) log(`calendar ${id}: ${/^(link|not a calendar|too big|code \d+)$/.test(error.message) ? error.message : error.name}`);
       calendarInfo[id] = { ...calendarInfo[id], problem: why(error) };
     }
   }
-  send();
-  meetingAlert();
+  newEvents();
 }
+function newEvents() { work.setEvents(all()); send(); meetingAlert(); }
 async function connectCalendar(id, text) {
   if (!calendar.SOURCES[id]) return;
   const link = calendar.cleanLink(id, text);
   if (!link) { calendarInfo[id] = { problem: `This is not a ${calendar.SOURCES[id].name} calendar link. It must end with .ics` }; return send(); }
   calendarInfo[id] = { loading: true }; send();
   try {
-    const found = await readCalendar(id, link);
+    const list = await readCalendar(id, link);
     store.calendars = { ...store.calendars, [id]: (await safeStorage.encryptStringAsync(link)).toString('base64') };
-    meetings[id] = found;
-    calendarInfo[id] = { count: found.length, readAt: Date.now() };
+    found[id] = list;
+    calendarInfo[id] = { count: list.length, readAt: Date.now() };
     save(); log(`calendar ${id}: connected`);
   } catch (error) { calendarInfo[id] = { problem: why(error) }; log(`calendar ${id}: not connected, ${error.name}`); }
-  send(); meetingAlert();
+  newEvents();
 }
 function removeCalendar(id) {
   if (!calendar.SOURCES[id]) return;
   store.calendars = { ...store.calendars }; delete store.calendars[id];
-  meetings[id] = null; calendarInfo[id] = {};
-  save(); send();
+  found[id] = null; calendarInfo[id] = {};
+  save(); newEvents();
 }
 function meetingAlert() {
-  const list = calendar.join([meetings.google || [], meetings.outlook || []]), m = calendar.soon(list, toldMeetings, Date.now());
+  const now = Date.now(), m = calendar.soon(calendar.busy(all()).filter((e) => !e.plan), toldMeetings, now);
+  const task = work.mode === 'idle' && work.today(now).find((t) => t.start <= now && now - t.start < 2 * 60000 && work.isOpen(t) && !toldTasks.has(t.id));
+  if (task) { toldTasks.add(task.id); addAlert({ kind: 'task', id: task.id, title: task.title }); }
   if (!m) return;
   toldMeetings.add(`${m.start}|${m.title}`);
   addAlert({ kind: 'meeting', title: m.title, start: m.start, join: m.join });
@@ -351,12 +435,60 @@ function joinMeeting(link) {
   setMode('rest');
 }
 
+// ---- Tasks
+const day = (time, text) => { const [h, m] = String(text).split(':').map(Number), d = new Date(time); d.setHours(h, m, 0, 0); return d.getTime(); };
+function addTask({ title, time, min } = {}) {
+  const now = Date.now(), task = work.add({ title, min, start: day(now, time) }, now);
+  if (!task) return;
+  toldTasks.add(task.id);
+  saveWork(); selected = task.id; show('plan');
+}
+function startTask(id) { if (work.start(id, Date.now())) { saveWork(); show('map'); } else show('today'); }
+
+// The plan of today in words. Claude gets it with your question.
+function context() {
+  const now = Date.now(), v = work.view(now), time = (t) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const rows = [...v.list.map((t) => ({ start: t.start, text: `${time(t.start)} task: ${t.title}${t.goal ? ` (goal: ${t.goal})` : ''}, ${t.at >= t.steps.length ? 'done' : `step ${t.at + 1} of ${t.steps.length}: ${t.steps.map((s) => `${s.name} ${s.min} min`).join('; ')}`}` })),
+    ...all().filter((e) => !e.plan && dayOf(e.start) === dayOf(now)).map((e) => ({ start: e.start, text: `${e.allDay ? 'all day' : `${time(e.start)} to ${time(e.end)}`} event: ${e.title}` }))].sort((a, b) => a.start - b.start).slice(0, 40);
+  const step = v.mode !== 'idle' && v.task?.steps[v.task.at];
+  return `It is ${new Date(now).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}, ${time(now)}. My plan for today:\n${rows.map((l) => '- ' + l.text).join('\n') || '- nothing planned'}\n${step ? `Now I am in the task "${v.task.title}", step "${step.name}"${step.how ? ` (${step.how})` : ''}.` : 'No task is running now.'}`;
+}
+
+// ---- I am stuck
+function stopHelp() { help.job?.stop(); help = { block: null, busy: false, text: '', ok: true, job: null }; }
+async function askHelp(block) {
+  const task = work.task, step = task?.steps[work.at(task)];
+  if (!step || !work.active) return;
+  help.job?.stop();
+  if (block === 3) { help = { block, busy: false, text: '', ok: true, job: null }; return send(); }
+  const want = [`I do not know how to start the step "${step.name}". Tell me the one smallest thing that I can do now, in less than 20 words.`,
+    `The step "${step.name}" is too big for me. Tell me only the first part of it, for about ${Math.max(5, Math.round(step.min / 3))} minutes, in less than 20 words.`,
+    `In the step "${step.name}" I wait for something from another person. Write one short and polite message that I can send to them. Give only the message.`][block];
+  const job = claudeAsk.ask(`${context()}\n\n${want}`, { folder: askFolder(), stuck: true });
+  help = { block, busy: true, text: '', ok: true, job };
+  send();
+  const result = await job.answer;
+  if (help.job !== job || result.stopped) return;
+  help = { block, busy: false, text: result.text, ok: result.ok, job: null };
+  if (!result.ok) log('help: ' + (result.log || 'no answer'));
+  send();
+}
+function solve() {
+  const { block, text, ok } = help;
+  if (block === 3) { work.rest(10, Date.now()); saveWork(); return show('break'); }
+  if (!ok || !text) return;
+  if (block === 2) clipboard.writeText(text);
+  work.tip(block === 2 ? 'Send the message. Then do the part that you can do now.' : text);
+  saveWork(); show('map');
+  if (block === 2) say('Message copied');
+}
+
 // ---- Ask Claude
 const askFolder = () => file('ask');
 async function ask(question) {
   question = String(question).trim().slice(0, 20000);
   if (!question || talk.running) return;
-  const job = claudeAsk.ask(question, { session: talk.session, folder: askFolder() });
+  const job = claudeAsk.ask(talk.session ? question : `${context()}\n\nMy question: ${question}`, { session: talk.session, folder: askFolder() });
   talk = { ...talk, question, answer: '', ok: true, running: job, since: Date.now() };
   send();
   const result = await job.answer;
@@ -374,13 +506,6 @@ function newTalk() {
   running?.stop();
   send();
 }
-function askHeight(height) {
-  const next = Math.round(Math.min(480, Math.max(168, Number(height) || 168)));
-  if (SIZES.ask[1] === next) return;
-  SIZES.ask = [620, next];
-  if (mode === 'ask') place();
-}
-
 // ---- Updates
 function updateChanged(info) {
   send();
@@ -389,7 +514,7 @@ function updateChanged(info) {
 }
 function checkNow() {
   pinnedUntil = Date.now() + 6000;
-  setMode('open');
+  show('settings');
   updater.check(true);
 }
 
@@ -398,12 +523,14 @@ function checkNow() {
 const canAutoStart = () => process.platform === 'win32' && app.isPackaged;
 
 function menu() {
-  const change = (values) => { Object.assign(store, values); save(); place(); for (const w of [win, panel]) w.setContentProtection(store.hideFromShare); send(); drawTray(); };
+  const change = (values) => { Object.assign(store, values); save(); place(); for (const w of [win, panel, ring]) w?.setContentProtection(store.hideFromShare); send(); drawTray(); };
   const folders = [...new Set([...notes.vaults(obsidianFile), store.notesFolder].filter(Boolean))];
   return Menu.buildFromTemplate([
     connection === 'connected' ? { label: 'Disconnect Claude Code', click: disconnect } : { label: 'Connect Claude Code', click: connect },
     { label: 'Claude alerts', type: 'checkbox', checked: alerts === 'on', click: () => (alerts === 'on' ? alertsOff() : alertsOn()) },
+    { label: 'Show the plan of Claude Code', type: 'checkbox', enabled: alerts === 'on' && planSetting !== 'unreadable', checked: planSetting === 'on', click: () => setPlan(planSetting !== 'on') },
     { type: 'separator' },
+    { label: 'New task', click: () => fromMenu('add') },
     { label: 'Ask Claude', click: () => fromMenu('ask') },
     { label: 'Quick note', click: () => fromMenu('note') },
     { label: 'Calendars...', click: () => fromMenu('calendar') },
@@ -454,27 +581,35 @@ function makeWindow(page, options) {
 }
 function create() {
   win = makeWindow('index.html', { focusable: false });
-  win.setIgnoreMouseEvents(true);
-  panel = makeWindow('panel.html', { height: SIZES.note[1] + 12 });
+  panel = makeWindow('panel.html');
+  for (const w of [win, panel]) { clicks.set(w, false); w.setIgnoreMouseEvents(true); }
   // You clicked another app. The text stays in the box for next time.
   // The calendar box stays open, because you copy the links from the browser.
   panel.on('blur', () => { if (PANELS.includes(mode) && mode !== 'calendar' && panel.isVisible() && !busy) setMode('rest'); });
   panel.on('close', (event) => { if (!quitting) { event.preventDefault(); setMode('rest'); } });
   place();
+  setRing();
+}
+function setRing() {
+  if (store.corner && !ring) {
+    ring = makeWindow('corner.html', { width: 72, height: 72, focusable: false });
+    ring.webContents.on('did-finish-load', () => { place(); ring?.showInactive(); send(); });
+  } else if (!store.corner && ring) { ring.destroy(); ring = null; }
 }
 
 // The uninstaller runs this.
 if (process.argv.includes('--clean-up')) {
+  attempt('clean-up', () => claude.planOff(claudeSettings, dir));
   attempt('clean-up', () => claude.alertsOff(claudeSettings));
   attempt('clean-up', () => claude.disconnect(claudeSettings));
   if (process.platform === 'win32') app.setLoginItemSettings({ openAtLogin: false });
   app.exit(0);
 } else if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on('second-instance', () => { if (win) { win.showInactive(); pinnedUntil = Date.now() + 4000; setMode('open'); drawTray(); } });
+  app.on('second-instance', () => { if (win) { win.showInactive(); pinnedUntil = Date.now() + 4000; show(mainPage()); drawTray(); } });
   app.on('window-all-closed', () => app.quit());
-  app.on('before-quit', () => { quitting = true; });
-  app.on('will-quit', () => { globalShortcut.unregisterAll(); talk.running?.stop(); });
+  app.on('before-quit', () => { quitting = true; work.sleep(Date.now()); saveWork(); });
+  app.on('will-quit', () => { globalShortcut.unregisterAll(); talk.running?.stop(); help.job?.stop(); });
 
   ipcMain.on('ready', () => {
     win.showInactive();
@@ -485,44 +620,59 @@ else {
       save();
       if (updated) addAlert({ kind: 'updated', version: store.version });
     }
-    if (firstRun) { firstRun = false; pinnedUntil = Date.now() + 9000; setMode('open'); }
+    if (firstRun) { firstRun = false; pinnedUntil = Date.now() + 9000; show('home'); }
   });
   ipcMain.on('battery', (_event, value) => {
     battery = value;
     if (value && batteryAlert.next(value)) addAlert({ kind: 'battery', level: value.level });
     else send();
   });
-  ipcMain.on('connect', connect);
-  ipcMain.on('alerts-on', alertsOn);
-  ipcMain.on('close-alert', () => setMode('rest'));
-  ipcMain.on('install-update', () => updater?.install());
-  ipcMain.on('close-panel', () => { if (PANELS.includes(mode)) setMode('rest'); });
-  ipcMain.on('open-panel', (_event, name) => { if (PANELS.includes(name)) openPanel(name); });
-  ipcMain.on('ask', (_event, text) => ask(text));
-  ipcMain.on('ask-stop', () => talk.running?.stop());
-  ipcMain.on('ask-new', newTalk);
-  ipcMain.on('ask-height', (_event, height) => askHeight(height));
-  ipcMain.on('ask-copy', () => clipboard.writeText(talk.answer));
-  ipcMain.on('ask-terminal', async () => { if (await claudeAsk.terminal(talk.session, app.getPath('home'))) setMode('rest'); });
-  ipcMain.on('calendar-connect', (_event, { id, link }) => connectCalendar(id, link));
-  ipcMain.on('calendar-remove', (_event, id) => removeCalendar(id));
-  ipcMain.on('calendar-help', (_event, id) => { if (HELP[id]) shell.openExternal(HELP[id]); });
-  ipcMain.on('join', (_event, link) => joinMeeting(link));
-  ipcMain.on('save-note', (_event, text) => saveNote(String(text).slice(0, 4000)));
-  ipcMain.on('choose-folder', chooseFolder);
-  ipcMain.on('menu', () => {
-    busy = true;
-    beforeMenu = foreground.current();
-    menu().popup({ window: win, callback: () => { busy = false; setTimeout(() => { beforeMenu = null; }, 500); } });
+  ipcMain.on('size', (event, value) => {
+    const mine = PANELS.includes(mode) ? panel : win;
+    if (event.sender !== mine?.webContents || value?.mode !== mode) return;
+    size = { width: Math.min(WIN.width, Number(value.width) || 0), height: Math.min(WIN.height, Number(value.height) || 0) }; sizeMode = mode;
   });
+  const now = () => Date.now(), pref = (values) => { Object.assign(store, values); save(); place(); send(); drawTray(); };
+  const acts = {
+    touch: () => { peek = false; }, open: () => show(mainPage()), collapse: () => setMode('rest'),
+    home: () => show('home'), today: () => show('today'), usage: () => show('usage'), settings: () => show('settings'), map: () => show('map'), break: () => show('break'), end: () => show('end'),
+    plan: (id) => { selected = id; show('plan'); }, claude: () => { jobAt = 0; show('claude'); }, job: () => { jobAt += 1; show('claude'); }, openClaude,
+    start: startTask, goOn: () => { work.settle(now()); saveWork(); show('map'); }, pause: () => { work.pause(now()); saveWork(); show('map'); },
+    done: () => { if (work.done(now())) { saveWork(); show('win'); } }, undo: () => { if (work.undo(now())) { saveWork(); show('map'); } }, back: (i) => { if (work.goBack(Number(i), now())) { saveWork(); show('map'); } },
+    rest: () => { work.rest(store.rest, now()); saveWork(); show('break'); }, resume: () => { const on = work.resume(now()); saveWork(); if (mode === 'alert') setMode('rest'); show(on ? 'map' : 'home'); },
+    help: () => { stopHelp(); show('help'); }, block: (i) => askHelp(Number(i)), solve,
+    removeTask: (id) => { work.remove(id); saveWork(); show('today'); }, addTask,
+    closeDay: () => { work.closeDay(now()); saveWork(); page = 'home'; setMode('rest'); }, copyWeek: () => { clipboard.writeText(work.week(now())); say('Copied. Paste it in your Sunday plan with Claude.'); },
+    pet: () => say('Hi, I am Momo. One step at a time.'),
+    openNote: () => openPanel('note'), openAsk: () => openPanel('ask'), openAdd: () => openPanel('add'), openCalendar: () => openPanel('calendar'), closePanel,
+    closeAlert: () => { if (mode === 'alert') setMode('rest'); }, join: joinMeeting, install: () => updater?.install(),
+    connect, alertsOn, 'plan-on': () => setPlan(true), 'plan-off': () => setPlan(false),
+    hover: () => pref({ hover: !store.hover }), clock: () => pref({ clock24: !store.clock24 }), corner: () => { pref({ corner: !store.corner }); setRing(); }, restLength: (m) => pref({ rest: [5, 10, 15].includes(Number(m)) ? Number(m) : 5 }),
+    share: () => { pref({ hideFromShare: !store.hideFromShare }); for (const w of [win, panel, ring]) w?.setContentProtection(store.hideFromShare); },
+    askText: ask, askStop: () => talk.running?.stop(), askNew: newTalk, askCopy: () => { clipboard.writeText(talk.answer); say('Copied'); },
+    askTerminal: async () => { if (await claudeAsk.terminal(talk.session, app.getPath('home'))) setMode('rest'); },
+    calendarConnect: (v) => connectCalendar(v?.id, v?.link), calendarRemove: removeCalendar, calendarHelp: (id) => { if (HELP[id]) shell.openExternal(HELP[id]); },
+    saveNote: (text) => saveNote(String(text).slice(0, 4000)), chooseFolder,
+    menu: () => {
+      busy = true;
+      beforeMenu = foreground.current();
+      const w = PANELS.includes(mode) ? panel : win;
+      menu().popup({ window: w, callback: () => { busy = false; outside = 0; setTimeout(() => { beforeMenu = null; }, 500); } });
+    }
+  };
+  ipcMain.on('act', (_event, { name, value } = {}) => { if (!Object.hasOwn(acts, name)) return; if (name !== 'touch') { peek = false; lastAct = Date.now(); } acts[name](value); });
 
   app.whenReady().then(() => {
     fs.mkdirSync(dir, { recursive: true });
     firstRun = load();
     if (firstRun) save();
+    work = new Work(store.work);
+    work.sleep(Math.min(Date.now(), store.beat + 60000)); // the computer stopped while a task was running
+    work.clean(Date.now());
     log(`start ${app.getVersion()} on ${os.release()}, focus ${foreground.ready ? 'ready' : 'off ' + (foreground.error || '')}`);
     connection = claude.status(claudeSettings);
     alerts = claude.alertStatus(claudeSettings);
+    planSetting = claude.planStatus(claudeSettings);
     try { claude.refresh(dir); } catch (error) { log('scripts: ' + error.message); }
     create();
     tray = new Tray(nativeImage.createFromPath(path.join(__dirname, '..', 'assets', 'tray.png')));
@@ -536,6 +686,8 @@ else {
     cleanOld();
     readUsage();
     setInterval(watchMouse, 60);
+    setInterval(watchWork, 500);
+    setInterval(() => { if (mode === 'open' && ['home', 'claude'].includes(page)) send(); }, 2000);
     setInterval(readEvents, 400);
     setInterval(readUsage, 2000);
     setInterval(send, 15000);
@@ -545,6 +697,7 @@ else {
     // Other windows that stay on top can cover the notch. This puts it back.
     setInterval(() => { if (win.isVisible() && !busy && !PANELS.includes(mode)) win.moveTop(); }, 3000);
     for (const name of ['display-metrics-changed', 'display-added', 'display-removed']) screen.on(name, place);
+    powerMonitor.on('suspend', () => { work.sleep(Date.now()); saveWork(); send(); });
     powerMonitor.on('resume', () => { place(); send(); setTimeout(readCalendars, 8000); });
   });
 }

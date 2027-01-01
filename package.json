@@ -1,8 +1,8 @@
 {
   "name": "notch",
   "productName": "Notch",
-  "version": "3.0.1",
-  "description": "A small notch for Windows: clock, Claude usage and alerts, next meeting, quick notes and Ask Claude",
+  "version": "4.0.0",
+  "description": "A small notch for Windows that helps you work: your day, one step at a time, the plan of Claude Code, quick notes and Ask Claude",
   "author": "HavinduLiyanage",
   "private": true,
   "main": "src/main.js",

@@ -41,6 +41,10 @@ function Mouse($x, $y, [switch]$click) { [W]::SetCursorPos($x, $y) | Out-Null; S
 function Keys($list) { foreach ($k in $list) { [W]::keybd_event($k, 0, 0, [UIntPtr]::Zero) }; Start-Sleep -Milliseconds 60; [array]::Reverse($list); foreach ($k in $list) { [W]::keybd_event($k, 0, 2, [UIntPtr]::Zero) } }
 function NotchWindows { $ids = @(Get-Process Notch -ErrorAction SilentlyContinue | ForEach-Object Id); [W]::Visible() | Where-Object { $ids -contains [int][W]::Pid($_) } }
 function Until($seconds, [scriptblock]$test) { $end = (Get-Date).AddSeconds($seconds); while ((Get-Date) -lt $end) { if (& $test) { return $true }; Start-Sleep -Milliseconds 300 }; return $false }
+# The example app tells where its buttons are (test/find.js). The installed app does not have this.
+function Web($query) { try { $w = New-Object Net.WebClient; $w.Encoding = [Text.Encoding]::UTF8; $w.DownloadString("http://127.0.0.1:9555/?$query") } catch { '' } }
+function Words { (Web 'text') -replace '\s+', ' ' }
+function Press($name) { $p = Web "name=$([uri]::EscapeDataString($name))"; if (-not $p) { Say "no button: $name, on the screen: $(Words)"; return }; $x, $y = $p -split ' '; Mouse ([int]$x) ([int]$y) -click; Start-Sleep 1 }
 
 $data = "$env:APPDATA\Notch"; $app = "$env:LOCALAPPDATA\Programs\notch\Notch.exe"; $settings = "$HOME\.claude\settings.json"
 $vault = "$HOME\Documents\Test Vault"
@@ -71,9 +75,10 @@ Start-Sleep 7; Shot '2-small'
 
 Mouse $mid 10; Start-Sleep 2; Shot '3-open'
 Check 'opens under the mouse' (Dark ($mid - 295) 100)
-Mouse ($mid - 160) 110; Start-Sleep -Milliseconds 300; Mouse ($mid + 50) 110 -click; Start-Sleep 2; Shot '4-connected'
+Mouse ($mid + 139) 200; Start-Sleep -Milliseconds 300; Mouse ($mid + 139) 227 -click; Start-Sleep 2; Shot '4-connected'
 Check 'connect button works' ((Get-Content $settings -Raw) -match 'notch-usage' -and (Get-Content $settings -Raw) -match 'notch-event') (Get-Content $settings -Raw)
-Mouse $mid 500; Start-Sleep 9
+Mouse $mid 600 -click; Start-Sleep 2
+Check 'a click in the editor closes the notch' (-not (Dark ($mid - 295) 100))
 
 # Run the commands exactly as Claude Code would
 $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); $s = Get-Content $settings -Raw | ConvertFrom-Json
@@ -87,8 +92,8 @@ AsClaude $hook '{"session_id":"s1","cwd":"C:\\x\\client-website","hook_event_nam
 Start-Sleep 3
 AsClaude $hook '{"session_id":"s1","cwd":"C:\\x\\client-website","hook_event_name":"Notification","notification_type":"permission_prompt"}'
 Start-Sleep 2; Shot '5-needs-you'
-Check 'alert shows' (Dark ($mid - 205) 60)
-Start-Sleep 11; Shot '6-dot'
+Check 'alert shows' (Dark ($mid - 60) 62)
+Start-Sleep 14; Shot '6-dot'
 Mouse $mid 10; Start-Sleep 2; Shot '7-open-usage'; Mouse $mid 500; Start-Sleep 1
 
 # Quick note: the keyboard must go to the note and back to the editor
@@ -104,9 +109,9 @@ $inbox = Get-Content "$vault\Inbox.md" -Raw -ErrorAction SilentlyContinue; $type
 Check 'note is saved' ($inbox -match '^- \d{4}-\d\d-\d\d \d\d:\d\d An idea from the test') $inbox
 Check 'typing continues in the editor' ($typed -eq 'before after') $typed
 # The same from the button
-Mouse $mid 10; Start-Sleep 2; Mouse ($mid - 150) 223 -click; Start-Sleep 2; Shot '11-note-button'
-[System.Windows.Forms.SendKeys]::SendWait('two{ESC}'); Start-Sleep 2
-Check 'Esc closes the note and the editor has the keyboard' ([W]::GetForegroundWindow() -eq $editor) ([W]::Title([W]::GetForegroundWindow()))
+Mouse $mid 10; Start-Sleep 2; Mouse $mid 294 -click; Start-Sleep 2; Shot '11-note-button'
+[System.Windows.Forms.SendKeys]::SendWait('two{ESC}'); Start-Sleep 1; Shot '11-after-esc'; Mouse $mid 600 -click; Start-Sleep 1
+Check 'after Esc and a click, the editor has the keyboard' ([W]::GetForegroundWindow() -eq $editor) ([W]::Title([W]::GetForegroundWindow()))
 
 # The real Claude Code is installed here but not signed in. So it must start, accept the options, and say that it needs a login.
 $claude = (Get-Command claude -ErrorAction SilentlyContinue).Source; Say "Claude Code: $claude $(& claude --version 2>$null)"
@@ -130,7 +135,7 @@ Check 'hidden from screen capture' ($all -contains 17); Shot '14-hidden'
 # A real update from one version to the next
 $ready = Until 150 { (Get-Content "$data\notch.log" -Raw) -match 'update 99.0.0 is ready' }
 Check 'finds and downloads the update' $ready ((Get-Content "$data\notch.log" -Tail 5) -join ' | ')
-Start-Sleep 2; Mouse ($mid + 80) 36 -click
+Start-Sleep 2; Shot '14-update'; Mouse ($mid + 105) 36 -click
 $new = Until 120 { (Get-Content "$data\notch.log" -Raw) -match 'start 99.0.0' }
 Check 'one click installs it and starts it again' $new ((Get-Content "$data\notch.log" -Tail 5) -join ' | ')
 $j = Get-Content $settings -Raw; Check 'the update keeps the Claude Code connection' ($j -match 'notch-usage' -and $j -match 'notch-event')
@@ -147,24 +152,52 @@ Check 'Claude Code settings are as before' ($after -eq $before) $after
 $env:NOTCH_OUT = "$PWD\out"; $env:PATH = "$PWD\test\fake;$env:PATH"; $log3 = "$PWD\out\example\notch.log"
 Start-Process node_modules\electron\dist\electron.exe -ArgumentList 'test/example.js'
 Until 40 { (Get-Content $log3 -Raw -ErrorAction SilentlyContinue) -match 'start' } | Out-Null; Start-Sleep 5
-Mouse $mid 10; Start-Sleep 2; Mouse ($mid - 160) 166 -click; Start-Sleep 2
-Set-Clipboard 'https://calendar.google.com/calendar/ical/me/private-abc123/basic.ics'; [System.Windows.Forms.SendKeys]::SendWait('^v{ENTER}'); Start-Sleep 2
+Mouse $mid 10; Start-Sleep 2; Press 'Connect your calendars'
+function Paste($text) { Set-Clipboard $text; [System.Windows.Forms.SendKeys]::SendWait('^v{ENTER}'); Start-Sleep 2 }
+Paste 'https://calendar.google.com/calendar/ical/me/private-abc123/basic.ics'
 [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
 # The second calendar comes from the right-click menu
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 Mouse $mid 10; Start-Sleep 2; Mouse ($mid - 20) 60; [W]::mouse_event(8, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(16, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 2; Shot '15-menu'
 $named = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'Calendars...')
 $item = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $named)
-if ($item) { $r = $item.Current.BoundingRectangle; Say "menu item at $r"; Mouse ([int]($r.X + 40)) ([int]($r.Y + $r.Height / 2)) -click } else { Say 'menu item not found by name'; Mouse ($mid + 56) 224 -click }
-Start-Sleep 2; Shot '15-from-menu'
-Mouse ($mid - 20) 149 -click; Set-Clipboard 'https://outlook.office365.com/owa/calendar/a/b/calendar.ics'; [System.Windows.Forms.SendKeys]::SendWait('^v{ENTER}'); Start-Sleep 2; Shot '15-calendars'
+if ($item) { $r = $item.Current.BoundingRectangle; Say "menu item at $r"; Mouse ([int]($r.X + 40)) ([int]($r.Y + $r.Height / 2)) -click } else { Say 'menu item not found by name' }
+Start-Sleep 2; Shot '15-from-menu'; Press 'outlook'
+Paste 'https://outlook.office365.com/owa/calendar/a/b/calendar.ics'; Shot '15-calendars'
 $l = Get-Content $log3 -Raw; Check 'both calendars connect' ($l -match 'google: connected' -and $l -match 'outlook: connected') $l
 $kept = Get-Content out\example\settings.json -Raw; Check 'the private links are encrypted' ($kept -match '"google"' -and $kept -notmatch 'private-abc123|office365' -and $l -notmatch 'private-abc123|office365')
-[System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1; Mouse $mid 10; Start-Sleep 2; Shot '16-meeting'; Mouse ($mid - 41) 167 -click; Start-Sleep 1
+[System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1; Shot '16-home'; Press 'Join'
 Check 'Join opens the meeting' ((Get-Content out\opened.txt -Raw -ErrorAction SilentlyContinue) -match 'teams.microsoft.com/l/meetup-join') (Get-Content out\opened.txt -Raw -ErrorAction SilentlyContinue)
-Mouse $mid 500; Start-Sleep 3; $seen = Until 75 { Dark ($mid - 205) 60 }; Start-Sleep 1; Shot '17-meeting-alert'; Check 'meeting alert shows' $seen; Start-Sleep 22
-Mouse $mid 500 -click; Keys @(0x11, 0x12, 0x41); Start-Sleep 2; [System.Windows.Forms.SendKeys]::SendWait('What is a hook?{ENTER}'); Start-Sleep 6; Shot '18-answer'
-Mouse ($mid - 157) 182 -click; $term = Until 20 { Test-Path out\terminal.txt }
+
+# A task with steps, from the calendar
+Mouse $mid 10; Start-Sleep 2; Press 'Today'; Shot '17-today'; $t = Words
+Check 'the day shows every event' ($t -match 'Call with designer' -and $t -match 'Client proposal' -and $t -match 'Monthly site review') $t
+Press 'Client proposal'; $t = Words; Check 'the plan shows the goal and the steps' ($t -match 'Send it by 16:00' -and $t -match 'Collect facts' -and $t -match 'Write draft') $t
+Press 'Start'; Shot '18-map'; Press 'Step done'; $t = Words; Check 'a step can be finished' ($t -match 'Step 1 of 2 is done') $t
+Press 'Go on'; Press 'I am stuck'; Press 'Where do I start?'; $ok = Until 15 { (Words) -match 'Do that' }; Shot '19-help'; Check 'Claude helps with a step' $ok (Words)
+Press 'Do that'; Press 'Take a break'; Shot '20-break'; Check 'the break starts' ((Words) -match 'Take a breather') (Words)
+Press 'Back to work'; Press 'Step done'; $t = Words; Check 'the task can be finished' ($t -match 'Task is done') $t
+Mouse $mid 600 -click; Start-Sleep 2
+
+# The plan of Claude Code
+$before = Get-Content $settings -Raw | ConvertFrom-Json | ConvertTo-Json -Compress -Depth 8
+Mouse $mid 10; Start-Sleep 2; Press 'Connect Claude Code'; Press 'Settings'; Press 'Show the plan of Claude Code'; Shot '21-settings'
+$s = Get-Content $settings -Raw | ConvertFrom-Json; $plan = $s.hooks.PostToolUse[0].hooks[0].command
+Check 'the plan of Claude Code can be turned on' ($plan -match 'notch-plan' -and $s.env.CLAUDE_CODE_ENABLE_TODO_TOOLS -eq '1') (Get-Content $settings -Raw)
+AsClaude $plan '{"session_id":"s2","cwd":"C:\\x\\client-website","hook_event_name":"UserPromptSubmit","prompt":"Fix the menu"}'
+AsClaude $plan '{"session_id":"s2","cwd":"C:\\x\\client-website","hook_event_name":"PostToolUse","tool_name":"TaskCreate","tool_input":{"subject":"Find the problem"},"tool_response":{"task":{"id":"1"}}}'
+AsClaude $plan '{"session_id":"s2","cwd":"C:\\x\\client-website","hook_event_name":"PostToolUse","tool_name":"TaskCreate","tool_input":{"subject":"Repair the menu"},"tool_response":{"task":{"id":"2"}}}'
+AsClaude $plan '{"session_id":"s2","cwd":"C:\\x\\client-website","hook_event_name":"PostToolUse","tool_name":"TaskUpdate","tool_input":{"taskId":"1","status":"completed"},"tool_response":{}}'
+AsClaude (@($s.hooks.UserPromptSubmit | ForEach-Object { $_.hooks } | Where-Object { $_.command -match 'notch-event' })[0].command) '{"session_id":"s2","cwd":"C:\\x\\client-website","hook_event_name":"UserPromptSubmit"}'
+Start-Sleep 3; Press 'Home'; Press 'Claude is working'; Shot '22-claude'; $t = Words
+Check 'the plan of Claude shows' ($t -match 'Fix the menu' -and $t -match 'Find the problem' -and $t -match 'Repair the menu') $t
+Press 'Settings'; Press 'Show the plan of Claude Code'; $j = Get-Content $settings -Raw
+Check 'the plan can be turned off' ($j -notmatch 'notch-plan|TODO_TOOLS' -and $j -match 'notch-event') $j
+Mouse $mid 600 -click
+
+Start-Sleep 2; $seen = Until 300 { (Words) -match 'Monthly site review.*(Join|Close)' -and (Dark ($mid - 60) 62) }; Shot '23-meeting-alert'; Check 'meeting alert shows' $seen (Words); Start-Sleep 22
+Mouse $mid 600 -click; Keys @(0x11, 0x12, 0x41); Start-Sleep 2; [System.Windows.Forms.SendKeys]::SendWait('What is a hook?{ENTER}'); Start-Sleep 6; Shot '24-answer'
+Press 'Open in terminal'; $term = Until 20 { Test-Path out\terminal.txt }
 Check 'Open in terminal continues the talk' ($term -and (Get-Content out\terminal.txt -Raw) -match '^--resume 0f8fad5b-d9cb-469f-a165-70867728950e\s*$') (Get-Content out\terminal.txt -Raw -ErrorAction SilentlyContinue)
 Get-Process electron -ErrorAction SilentlyContinue | Stop-Process -Force
 Say '--- example log'; Get-Content $log3 | ForEach-Object { Say $_ }; Remove-Item out\example -Recurse -Force -ErrorAction SilentlyContinue

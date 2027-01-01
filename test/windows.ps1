@@ -179,13 +179,13 @@ function Pick($name) { $c = New-Object System.Windows.Automation.PropertyConditi
   $i = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $c)
   if ($i) { $r = $i.Current.BoundingRectangle; Mouse ([int]($r.X + 40)) ([int]($r.Y + $r.Height / 2)) -click } else { Say "not found: $name" }; Start-Sleep 2 }
 function RightMenu { Mouse $mid 10; Start-Sleep 1; Mouse ($mid - 20) 60; [W]::mouse_event(8, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(16, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 2 }
-function Try($name) { $w = Works; Write-Host "::warning::TRY $name works: $w"; if (-not $w) { Seen $name }; Web 'fix=reload' | Out-Null; if (-not $w) { Write-Host "::warning::TRY   repaired: $(Works)" } }
-Try '0 as the app is'
-Web 'fix=winmenu' | Out-Null; Start-Sleep 1; Pick 'Plain one'; Try '1 notch menu, choice, no typing box'
-Web 'fix=panelmenu' | Out-Null; Start-Sleep 1; Pick 'Plain one'; Try '2 panel menu, choice'
-RightMenu; Pick 'Calendars...'; Start-Sleep 1; [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1; Try '3 menu, calendars, Esc'
-Web 'fix=after0' | Out-Null; RightMenu; Pick 'Calendars...'; Start-Sleep 1; [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 2; Try '4 reload at Esc'
-Web 'fix=after400' | Out-Null; RightMenu; Pick 'Calendars...'; Start-Sleep 1; [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 2; Try '5 reload 400 ms after Esc'
+function Case($name) { $w = Works; Write-Host "::warning::TRY $name works: $w"; if (-not $w) { Seen $name }; Web 'fix=reload' | Out-Null; if (-not $w) { Write-Host "::warning::TRY   repaired: $(Works)" } }
+Case '0 as the app is'
+Web 'fix=winmenu' | Out-Null; Start-Sleep 1; Pick 'Plain one'; Case '1 notch menu, choice, no typing box'
+Web 'fix=panelmenu' | Out-Null; Start-Sleep 1; Pick 'Plain one'; Case '2 panel menu, choice'
+RightMenu; Pick 'Calendars...'; Start-Sleep 1; [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1; Case '3 menu, calendars, Esc'
+Web 'fix=after0' | Out-Null; RightMenu; Pick 'Calendars...'; Start-Sleep 1; [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 2; Case '4 reload at Esc'
+Web 'fix=after400' | Out-Null; RightMenu; Pick 'Calendars...'; Start-Sleep 1; [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 2; Case '5 reload 400 ms after Esc'
 exit 1
 Press 'Join'; if (-not (Test-Path out\opened.txt)) { Seen 'after Join' }
 Check 'Join opens the meeting' ((Get-Content out\opened.txt -Raw -ErrorAction SilentlyContinue) -match 'teams.microsoft.com/l/meetup-join') (Get-Content out\opened.txt -Raw -ErrorAction SilentlyContinue)

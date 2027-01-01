@@ -17,11 +17,13 @@ jobs:
       - name: Rules and scripts
         shell: bash
         run: mkdir -p out && npm test 2>&1 | tee out/tests.txt
-      - run: npx electron-builder --win nsis --x64 --publish never
-      - run: npx electron-builder --win nsis --x64 --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=dist-next
+      - shell: bash
+        run: npx electron-builder --win nsis --x64 --publish never 2>&1 | tee out/build.txt
+      - shell: bash
+        run: npx electron-builder --win nsis --x64 --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=dist-next 2>&1 | tee out/build-next.txt
       - name: Use the app on this Windows computer
         shell: powershell
-        run: ./test/windows.ps1
+        run: ./test/windows.ps1 *>&1 | Tee-Object out/windows.txt; exit $LASTEXITCODE
       - name: Keep the pictures and the report
         if: always()
         shell: bash

@@ -9,10 +9,14 @@ const named = (t) => BrowserWindow.getAllWindows().find((w) => w.webContents.get
 ipcMain.on('act', (_event, a) => { note(`act ${a?.name}`); if (a?.name !== 'closePanel') return; const w = named('Notch');
   if (/^reload/.test(way)) later(Number(way.slice(6)), () => w.reload());
   if (way === 'leave') later(50, () => { w.webContents.sendInputEvent({ type: 'mouseLeave', x: 0, y: 0 }); w.webContents.sendInputEvent({ type: 'mouseMove', x: 300, y: 100 }); });
+  if (way === 'panelreload') later(50, () => named('Notch panel').reload());
+  if (way === 'webfocus') later(50, () => w.webContents.focus());
+  if (way === 'blurfirst') named('Notch panel').blur();
   if (way === 'up') later(50, () => w.webContents.sendInputEvent({ type: 'mouseUp', button: 'left', x: 1, y: 1 }));
   if (way === 'panelup') named('Notch panel').webContents.sendInputEvent({ type: 'mouseLeave', x: 0, y: 0 });
 });
 app.on('web-contents-created', (_event, c) => later(1500, () => { if (c.getTitle() !== 'Notch panel') return; const p = named('Notch panel');
+  c.on('input-event', (_e, i) => { if (way === 'early' && i.type === 'mouseDown') later(0, () => named('Notch').reload()); if (way === 'earlyup' && i.type === 'mouseUp') later(150, () => named('Notch').reload()); });
   p.on('show', () => { if (way === 'hide') named('Notch').hide(); }); p.on('hide', () => { note('panel hidden'); if (way === 'hide') named('Notch').showInactive(); }); }));
 ipcMain.on('size', (_event, a) => note(`size ${a?.mode} ${a?.width}x${a?.height}`));
 app.on('web-contents-created', (_event, w) => w.on('input-event', (_e, input) => { if (/Down|Up|Context/.test(input.type)) note(`${w.getTitle()} ${input.type} ${input.button || ''} ${input.x},${input.y}`); }));

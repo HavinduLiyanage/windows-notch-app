@@ -70,5 +70,5 @@ Case '1 no click in the box' '' { Press 'Quick note'; Esc }
 $click = { Press 'Quick note'; Press 'noteText'; Esc }
 Case '2 click in the box, Esc' '' $click
 Case '3 click in the box, close button' '' { Press 'Quick note'; Press 'noteText'; Press 'Close' }
-foreach ($h in 'reload0', 'reload300', 'leave', 'up', 'panelup', 'hide') { Case "4 $h" $h $click }
+foreach ($h in 'panelreload', 'webfocus', 'blurfirst', 'early', 'earlyup', 'reload0') { Case "4 $h" $h $click }
 Get-Process electron | Stop-Process -Force; exit 1

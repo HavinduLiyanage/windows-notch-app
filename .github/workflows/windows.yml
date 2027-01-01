@@ -40,7 +40,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         with:
           name: installer
-          retention-days: 3
+          retention-days: 1
           compression-level: 0
           path: |
             dist/Notch-Setup-*.exe

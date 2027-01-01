@@ -175,6 +175,13 @@ Paste 'https://outlook.office365.com/owa/calendar/a/b/calendar.ics'; Shot '15-ca
 $l = Get-Content $log3 -Raw; Check 'both calendars connect' ($l -match 'google: connected' -and $l -match 'outlook: connected') $l
 $kept = Get-Content out\example\settings.json -Raw; Check 'the private links are encrypted' ($kept -match '"google"' -and $kept -notmatch 'private-abc123|office365' -and $l -notmatch 'private-abc123|office365')
 [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1; Shot '16-home'; Press 'Join'; Seen 'after Join'
+function Works { Mouse $mid 10; Start-Sleep 1; Press 'Today'; $ok = (Words) -match 'End the day'; if ($ok) { Press 'Home' }; $ok }
+foreach ($fix in 'nothing', 'focusable', 'enable', 'webfocus', 'ignore', 'hide', 'hideslow', 'reload') { if ($fix -ne 'nothing') { Web "fix=$fix" | Out-Null }; $w = Works; Write-Host "::warning::TRY $fix works: $w"; if ($w) { break } }
+if ($w) {
+  Mouse $mid 60; Web 'fix=winmenu' | Out-Null; Start-Sleep 1; [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Mouse $mid 600 -click; Start-Sleep 1; Write-Host "::warning::TRY menu of the notch, closed by a click outside, works: $(Works)"
+  Web "fix=$fix" | Out-Null; Write-Host "::warning::TRY $fix again works: $(Works)"
+  Mouse $mid 60; Web 'fix=panelmenu' | Out-Null; Start-Sleep 1; Mouse $mid 600 -click; Start-Sleep 1; Write-Host "::warning::TRY menu of the panel works: $(Works)"
+}
 Check 'Join opens the meeting' ((Get-Content out\opened.txt -Raw -ErrorAction SilentlyContinue) -match 'teams.microsoft.com/l/meetup-join') (Get-Content out\opened.txt -Raw -ErrorAction SilentlyContinue)
 
 # A task with steps, from the calendar

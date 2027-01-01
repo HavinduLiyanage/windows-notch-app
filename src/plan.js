@@ -79,11 +79,21 @@ function lastAction(text) {
   }
   return null;
 }
+// Only a session file of Claude Code, never another file.
+function sessionFile(file, home) {
+  const full = path.resolve(String(file || ''));
+  return /\.jsonl$/i.test(full) && full.toLowerCase().startsWith(path.resolve(home).toLowerCase() + path.sep) ? full : null;
+}
+// When the session file changed last, in ms. Claude Code writes it in the terminal and in the Claude app.
+function changed(file, home) {
+  const full = sessionFile(file, home);
+  try { return full ? fs.statSync(full).mtimeMs : 0; } catch { return 0; }
+}
 const seen = new Map();
 function doing(file, home) {
   try {
-    const full = path.resolve(String(file || ''));
-    if (!/\.jsonl$/i.test(full) || !full.toLowerCase().startsWith(path.resolve(home).toLowerCase() + path.sep)) return null;
+    const full = sessionFile(file, home);
+    if (!full) return null;
     const { mtimeMs, size } = fs.statSync(full), key = mtimeMs + '|' + size, old = seen.get(full);
     if (old?.key === key) return old.text;
     const length = Math.min(size, 131072), part = Buffer.alloc(length), handle = fs.openSync(full, 'r');
@@ -95,4 +105,4 @@ function doing(file, home) {
   } catch { return null; }
 }
 
-module.exports = { apply, current, lastAction, doing };
+module.exports = { changed, apply, current, lastAction, doing };

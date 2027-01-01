@@ -52,6 +52,7 @@ try {
     type = [string]$data.notification_type
     session = ([string]$data.session_id) -replace '[^A-Za-z0-9-]', ''
     folder = [string]$folder
+    path = [string]$data.transcript_path
   } | ConvertTo-Json -Compress
   $dir = Join-Path $PSScriptRoot 'events'
   if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }

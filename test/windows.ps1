@@ -125,6 +125,8 @@ Keys @(0x11, 0x12, 0x41); Start-Sleep 2; Shot '12-ask'
 [System.Windows.Forms.SendKeys]::SendWait('Hello{ENTER}'); $said = Until 90 { (Get-Content "$data\notch.log" -Raw) -match 'ask: ' }; Start-Sleep 2; Shot '13-ask-real'
 $line = (Get-Content "$data\notch.log" | Select-String 'ask: ' | Select-Object -Last 1).Line; Say $line
 Check 'the real Claude Code starts and accepts the options' ($said -and $line -match 'code \d+ success') $line
+$line = (Get-Content "$data\notch.log" | Select-String 'limits: ' | Select-Object -Last 1).Line
+Check 'the real Claude Code answers the question about the plan limits' ($line -match 'limits: signed-out') $line
 [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 2
 Check 'the keyboard goes back after Ask' ([W]::GetForegroundWindow() -eq $editor) ([W]::Title([W]::GetForegroundWindow()))
 Check 'a question from the notch makes no alert of its own' (-not (Get-ChildItem "$data\events" -Filter *.json -ErrorAction SilentlyContinue))
@@ -189,7 +191,7 @@ Mouse $mid 600 -click; Start-Sleep 2
 
 # The plan of Claude Code
 $before = Get-Content $settings -Raw | ConvertFrom-Json | ConvertTo-Json -Compress -Depth 8
-Mouse $mid 10; Start-Sleep 2; Press 'Connect Claude Code'; Press 'Settings'; Press '100%'; $big = Dark ($mid - 295) 100; Press '90%'; Start-Sleep 1; Check 'the size can be changed' ($big -and -not (Dark ($mid - 295) 100) -and (Dark ($mid - 266) 90)); Press 'Show the plan of Claude Code'; Shot '21-settings'
+Mouse $mid 10; Start-Sleep 2; Set-Content out\used.txt '38'; Press 'Connect Claude Code'; $ok = Until 15 { (Words) -match '62% left now' }; Shot '21-usage'; Check 'the usage comes without a terminal' ($ok -and (Words) -match '80% left this week') (Words); Set-Content out\used.txt '51'; Press 'Settings'; Press '100%'; $big = Dark ($mid - 295) 100; Press '90%'; Start-Sleep 1; Check 'the size can be changed' ($big -and -not (Dark ($mid - 295) 100) -and (Dark ($mid - 266) 90)); Press 'Show the plan of Claude Code'; Shot '21-settings'
 $s = Get-Content $settings -Raw | ConvertFrom-Json; $plan = $s.hooks.PostToolUse[0].hooks[0].command
 Check 'the plan of Claude Code can be turned on' ($plan -match 'notch-plan' -and $s.env.CLAUDE_CODE_ENABLE_TODO_TOOLS -eq '1') (Get-Content $settings -Raw)
 AsClaude $plan '{"session_id":"s2","cwd":"C:\\x\\client-website","hook_event_name":"UserPromptSubmit","prompt":"Fix the menu"}'
@@ -204,7 +206,8 @@ Check 'the plan can be turned off' ($j -notmatch 'notch-plan|TODO_TOOLS' -and $j
 Mouse $mid 600 -click
 
 Start-Sleep 2; $seen = Until 300 { (Words) -match 'Monthly site review.*(Join|Close)' -and (Dark ($mid - 54) 56) }; Shot '23-meeting-alert'; Check 'meeting alert shows' $seen (Words); Start-Sleep 22
-Mouse $mid 600 -click; Keys @(0x11, 0x12, 0x41); Start-Sleep 2; [System.Windows.Forms.SendKeys]::SendWait('What is a hook?{ENTER}'); Start-Sleep 6; Shot '24-answer'
+Mouse $mid 600 -click; Start-Sleep 1; Mouse $mid 10; Start-Sleep 2; $ok = Until 15 { (Words) -match '49%' }; Check 'the usage keeps updating' $ok (Words); Mouse $mid 600 -click
+Keys @(0x11, 0x12, 0x41); Start-Sleep 2; [System.Windows.Forms.SendKeys]::SendWait('What is a hook?{ENTER}'); Start-Sleep 6; Shot '24-answer'
 Press 'Open in terminal'; $term = Until 20 { Test-Path out\terminal.txt }
 Check 'Open in terminal continues the talk' ($term -and (Get-Content out\terminal.txt -Raw) -match '^--resume 0f8fad5b-d9cb-469f-a165-70867728950e\s*$') (Get-Content out\terminal.txt -Raw -ErrorAction SilentlyContinue)
 Get-Process electron -ErrorAction SilentlyContinue | Stop-Process -Force

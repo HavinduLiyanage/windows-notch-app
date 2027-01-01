@@ -142,10 +142,16 @@ function help() {
   return panel(heading('What is in the way?', '', 'map') + `<div class="grid">${REASONS.map((r, i) => btn('block', r, i === h.block ? 'soft selected' : 'soft', value(i))).join('')}</div>` +
     (h.block === null ? '<p class="small spaced">Claude reads your step and gives you one small next move.</p>' : `<div class="box spaced ${h.busy ? 'thinking' : ''}" role="status">${clean(text)}</div><div class="actions">${h.busy ? btn('map', 'Back to my task') : ready ? btn('solve', ['Do that', 'Do this part', 'Copy the message', 'Take a break'][h.block], 'primary') : btn('block', 'Try again', 'primary', value(h.block))}</div>`));
 }
+const LIMITS = {
+  ok: 'Notch looks every 5 minutes, and when you open it. The numbers include the Claude app, the website and your phone.',
+  missing: 'Notch cannot find Claude Code on this computer. Install it to get new numbers.',
+  'signed-out': 'Claude Code is not signed in. Open a terminal, type claude and sign in with your plan.',
+  failed: 'Claude Code gave no new numbers. Notch tries again later.'
+};
 function usage() {
   const { session, week, savedAt } = S.usage, known = session.state !== 'none' || week.state !== 'none';
   const row = (w, name, limit, tone) => `<div class="${tone}">${w.state === 'live' ? `${w.left}% left ${name}` : w.state === 'reset' ? `New limit ${name}` : `No number ${name}`}</div><small class="field">${limit}${w.state === 'live' ? `, resets in ${span(w.resetsAt * 1000 - Date.now())}, at ${when(w.resetsAt * 1000)}` : ''}</small>`;
-  const text = S.message || (S.connection === 'connected' ? (known ? `Updated ${Date.now() / 1000 - savedAt < 90 ? 'just now' : span(Date.now() - savedAt * 1000) + ' ago'}. The numbers change only while Claude Code runs in a terminal.` : 'Open Claude Code in a terminal and send a message.') : 'This adds a status line and alerts to Claude Code. Notch makes a copy of your settings first.');
+  const text = S.message || (S.connection === 'connected' || S.alerts === 'on' ? (known ? `Updated ${Date.now() / 1000 - savedAt < 90 ? 'just now' : span(Date.now() - savedAt * 1000) + ' ago'}. ` : '') + LIMITS[S.usage.state] : 'This adds a status line and alerts to Claude Code. Notch makes a copy of your settings first.');
   return panel(heading('Claude usage', S.connection !== 'connected' && !S.message ? btn('connect', 'Connect Claude Code', 'primary short') : '') + `<div class="row" style="gap:25px">${rings(100)}<div class="grow">${row(session, 'now', '5-hour limit', session.left <= 20 ? 'red' : 'accent')}<div style="height:12px"></div>${row(week, 'this week', 'Week limit', 'blue')}</div></div><div class="box spaced">${clean(text)}</div>`);
 }
 function settings() {

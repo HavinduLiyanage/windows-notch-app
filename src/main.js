@@ -11,6 +11,7 @@ const updates = require('./updates');
 const calendar = require('./calendar');
 const claudeAsk = require('./ask');
 const plan = require('./plan');
+const limits = require('./limits');
 const { Work, dayOf } = require('./work');
 const { inside, Hover, BatteryAlert, limitAlert, windowX } = require('./rules');
 
@@ -62,11 +63,13 @@ function save() {
   } catch (error) { log('save: ' + error.message); }
 }
 
-// The status line script changes these files after each answer, so they show that a session is alive.
+// Signs of life. In a terminal, the status line script changes a file after each answer.
+// The Claude app has no status line, so there it is the session file. Claude Code still writes the question itself after the alert, so 3 seconds do not count.
 function signs() {
-  const times = {};
-  for (const id of Object.keys(store.sessions)) {
+  const times = {}, home = path.join(claudeHome, 'projects');
+  for (const [id, s] of Object.entries(store.sessions)) {
     try { times[id] = fs.statSync(file(`seen-${id}.txt`)).mtimeMs; } catch { /* no answer yet */ }
+    times[id] = Math.max(times[id] || 0, plan.changed(s.path || s.plan?.path, home) - 3000);
   }
   return times;
 }
@@ -93,7 +96,7 @@ function send() {
     talk: { question: talk.question, answer: talk.answer, ok: talk.ok, running: Boolean(talk.running), since: talk.since, canContinue: Boolean(talk.session) },
     notes: store.notesFolder ? { file: notes.FILE, folder: path.basename(store.notesFolder) } : null,
     update: updater && { ...updater.info }, version: app.getVersion(),
-    usage: usage.view(store.known, now / 1000)
+    usage: { ...usage.view(store.known, now / 1000), state: limitState }
   };
   for (const w of [win, panel, ring]) if (w && !w.isDestroyed()) w.webContents.send('state', state);
 }
@@ -111,7 +114,7 @@ function setMode(next) {
   if (PANELS.includes(last) && !PANELS.includes(mode)) hidePanel();
   if (last === 'alert') { clearTimeout(alertTimer); alertNow = null; }
   outside = 0;
-  if (mode === 'open') { unseen = null; foreground.pressed(); }
+  if (mode === 'open') { unseen = null; foreground.pressed(); askLimits(true); }
   else message = '';
   if (mode === 'rest') { work.settle(Date.now()); notice = ''; peek = false; }
   letClicksPass();
@@ -218,14 +221,33 @@ function readUsage() {
   try { text = fs.readFileSync(file('usage.json'), 'utf8').replace(/^\uFEFF/, ''); } catch { return; }
   if (text === lastRead) return;
   lastRead = text;
-  try {
-    store.known = usage.merge(store.known, JSON.parse(text));
-    const { session } = usage.view(store.known, Date.now() / 1000), told = limitAlert(session, store.toldLimit);
-    if (told) store.toldLimit = told;
-    save();
-    send();
-    if (told) addAlert({ kind: 'limit', left: session.left, resetsAt: session.resetsAt });
-  } catch (error) { log('usage: ' + error.message); }
+  try { useNumbers(JSON.parse(text)); } catch (error) { log('usage: ' + error.message); }
+}
+function useNumbers(numbers) {
+  store.known = usage.merge(store.known, numbers);
+  const { session } = usage.view(store.known, Date.now() / 1000), told = limitAlert(session, store.toldLimit);
+  if (told) store.toldLimit = told;
+  save();
+  send();
+  if (told) addAlert({ kind: 'limit', left: session.left, resetsAt: session.resetsAt });
+}
+// The status line works only in a terminal. This question works always, also when you use only the Claude app.
+const asking = new limits.Timing();
+let limitState = 'ok';
+async function askLimits(soon = false) {
+  const now = Date.now();
+  asking.soon ||= soon; // too early now: then it asks at the next look
+  if (quitting || (connection !== 'connected' && alerts !== 'on') || !asking.due(now, asking.soon)) return;
+  if (!asking.soon && powerMonitor.getSystemIdleState(600) !== 'active') return; // nobody is at the computer
+  asking.start(now); asking.soon = false;
+  let result;
+  try { result = await limits.read(file('usage-question')); } catch (error) { result = { state: 'failed', log: error.message }; }
+  asking.stop(result.state === 'ok');
+  if (quitting || (connection !== 'connected' && alerts !== 'on')) return; // you disconnected in the meantime
+  if (result.state !== limitState || result.state === 'failed') log(`limits: ${result.state} ${result.log || ''}`);
+  limitState = result.state;
+  if (message === words.connected) message = '';
+  if (result.numbers) useNumbers(result.numbers); else send();
 }
 function readEvents() {
   let names;
@@ -241,6 +263,7 @@ function readEvents() {
       if (event.event === 'UserPromptSubmit' && Date.now() - event.time < 4000 && !PANELS.includes(mode)) claudeWindows.set(event.session, foreground.current());
       store.sessions = result.sessions;
       if (result.alert) news.push({ ...result.alert, id: event.session });
+      if (event.event === 'Stop') setTimeout(() => askLimits(true), 2000);
     } catch (error) { log('event: ' + error.message); }
     try { fs.unlinkSync(full); } catch (error) { log('event file: ' + error.message); }
   }
@@ -260,7 +283,7 @@ function cleanOld() {
   }
 }
 const words = {
-  connected: 'Connected. Open Claude Code in a terminal and send a message.',
+  connected: 'Connected. The numbers come in a moment.',
   taken: 'Claude Code already has a status line, so Notch did not change it.',
   unreadable: 'Notch could not read the Claude Code settings, so it changed nothing.',
   failed: 'Notch could not connect. Send me notch.log and I can look.'
@@ -282,6 +305,8 @@ function connect() {
   show('usage');
   message = words[result];
   refresh();
+  asking.fails = 0;
+  setTimeout(() => askLimits(true), 500);
 }
 function alertsOn() {
   const result = attempt('alerts', () => claude.alertsOn(claudeSettings, dir));
@@ -703,6 +728,8 @@ else {
     setInterval(() => { if (mode === 'open' && ['home', 'claude'].includes(page)) send(); }, 2000);
     setInterval(readEvents, 400);
     setInterval(readUsage, 2000);
+    setInterval(askLimits, 30000);
+    setTimeout(askLimits, 4000);
     setInterval(send, 15000);
     setInterval(meetingAlert, 15000);
     setInterval(readCalendars, 5 * 60000);

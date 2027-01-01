@@ -1,2 +1,2 @@
-- **Better size:** the open notch is now 90%, between the two old sizes. The small notch is back to its first size and always keeps it.
-- **New:** choose the size of the open notch in steps of 5%, in the settings of the notch.
+- **Claude usage without a terminal:** the numbers now update every 5 minutes, and when you open the notch. They include the Claude app, the website and your phone.
+- **Claude app:** the alerts now know when you answered Claude in the Code tab of the Claude app, or when Claude still works on a long task.

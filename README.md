@@ -6,7 +6,7 @@ A small notch at the top of the screen that helps you work: your day, one task a
 1. Download `Notch-Setup` from the [newest release](https://github.com/HavinduLiyanage/windows-notch-app/releases/latest) and double-click it.
 2. Windows can show "Windows protected your PC", because the app is not signed. Click **More info**, then **Run anyway**.
 3. Move the mouse to the notch and click **Connect Claude Code**.
-4. Close Claude Code and open it again in the terminal.
+4. Close Claude Code and open it again. It works in the terminal and in the Code tab of the Claude app.
 
 ## Updates
 Notch looks for a new version when it starts and every 4 hours. It downloads it and shows **Update ready**. Click **Restart**. To look immediately, right-click the open notch and choose **Check for updates**.
@@ -20,7 +20,7 @@ Your settings, tasks, usage numbers, Claude Code activity and notes stay on your
 - **Limit is low** (red): once for each 5-hour limit, when 20% or less is left.
 - A yellow or green dot stays next to the clock until you look.
 
-Alerts add hooks (small commands that Claude Code runs) to `.claude\settings.json`. Your own hooks stay. The hooks save the event type, the session id and the folder name. They do not save your messages.
+Alerts add hooks (small commands that Claude Code runs) to `.claude\settings.json`. Your own hooks stay. The hooks save the event type, the session id, the folder name and the place of the session file. They do not save your messages. They work for Claude Code on this computer: in the terminal and in the Code tab of the Claude app. Notch cannot see normal chats or cloud sessions.
 
 ## The plan of Claude Code
 In the settings of the notch, turn on **Show the plan of Claude Code**, then close Claude Code and open it again. The notch shows the steps of Claude, the step that it does now, and how long it takes. Claude makes a plan only for bigger work.
@@ -61,7 +61,9 @@ Press **Ctrl + Alt + A**. Notch gives your question to Claude Code on this compu
 Open the notch and click the gear. There you can choose the size of the open notch, from 80% to 100%. **More settings** has the rest: shortcuts, position, notes folder and start with Windows. You can also right-click the Notch icon near the Windows clock.
 
 ## Usage numbers
-They change only while Claude Code runs in a terminal. The open notch shows how old they are. If you already have a status line, Notch does not change it.
+Notch asks the Claude Code on your computer every 5 minutes, and when you open the notch. Claude Code asks no model for this, so it uses nothing from your plan. The numbers are for your whole plan: terminal, Claude app, website and phone. The open notch shows how old they are.
+
+Claude Code must be installed and signed in with your plan. Notch never reads your sign-in. In a terminal, a status line also sends the numbers after each answer. If you already have a status line, Notch does not change it.
 
 ## Files
 Settings and the log are in `%APPDATA%\Notch`. The log is `notch.log`. It can contain folder paths, so read it before you share it. Uninstalling removes everything that Notch added to Claude Code. Your notes stay.

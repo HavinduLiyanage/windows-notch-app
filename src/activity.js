@@ -17,7 +17,7 @@ function apply(sessions, event, now) {
     return { sessions: next, alert: null };
   }
   if (old && at < old.at) return { sessions: next, alert: null };
-  const set = (state, more) => { next[id] = { folder, started: old?.started || null, ...(old?.plan ? { plan: old.plan } : {}), ...more, state, at }; };
+  const set = (state, more) => { next[id] = { folder, started: old?.started || null, ...(old?.plan ? { plan: old.plan } : {}), path: event.path || old?.path || '', ...more, state, at }; };
   let kind = null;
 
   if (event.event === 'UserPromptSubmit') set('working', { started: at });
@@ -42,7 +42,7 @@ function jobs(sessions, signs, now) {
     if (state === 'needs' && sign > s.at + 1000) { state = 'working'; at = s.started || s.at; }
     if (state === 'needs' && now - at > 3600000) state = 'quiet';
     if (state === 'working' && now - Math.max(s.at, sign) > QUIET) { state = 'quiet'; at = Math.max(s.at, sign); }
-    return { id, folder: s.folder, state, at, started: s.started, goal: s.plan?.goal || '', steps: s.plan?.steps || [], path: s.plan?.path || '' };
+    return { id, folder: s.folder, state, at, started: s.started, goal: s.plan?.goal || '', steps: s.plan?.steps || [], path: s.path || s.plan?.path || '' };
   });
   return list.sort((a, b) => (order[a.state] ?? 3) - (order[b.state] ?? 3) || b.at - a.at);
 }

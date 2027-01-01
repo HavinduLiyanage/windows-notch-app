@@ -88,4 +88,4 @@ async function terminal(session, folder) {
   return true;
 }
 
-module.exports = { ask, terminal, find, read, args };
+module.exports = { ask, terminal, find, read, args, open, end };

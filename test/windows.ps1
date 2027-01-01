@@ -162,7 +162,7 @@ $l = Get-Content $log3 -Raw; Check 'both calendars connect' ($l -match 'google: 
 $kept = Get-Content out\example\settings.json -Raw; Check 'the private links are encrypted' ($kept -match '"google"' -and $kept -notmatch 'private-abc123|office365' -and $l -notmatch 'private-abc123|office365')
 [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1; Mouse $mid 10; Start-Sleep 2; Shot '16-meeting'; Mouse ($mid - 41) 167 -click; Start-Sleep 1
 Check 'Join opens the meeting' ((Get-Content out\opened.txt -Raw -ErrorAction SilentlyContinue) -match 'teams.microsoft.com/l/meetup-join') (Get-Content out\opened.txt -Raw -ErrorAction SilentlyContinue)
-Mouse $mid 500; Start-Sleep 40; Shot '17-meeting-alert'; Check 'meeting alert shows' (Dark ($mid - 205) 60); Start-Sleep 22
+Mouse $mid 500; Start-Sleep 3; $seen = Until 75 { Dark ($mid - 205) 60 }; Start-Sleep 1; Shot '17-meeting-alert'; Check 'meeting alert shows' $seen; Start-Sleep 22
 Mouse $mid 500 -click; Keys @(0x11, 0x12, 0x41); Start-Sleep 2; [System.Windows.Forms.SendKeys]::SendWait('What is a hook?{ENTER}'); Start-Sleep 6; Shot '18-answer'
 Mouse ($mid - 157) 182 -click; $term = Until 20 { Test-Path out\terminal.txt }
 Check 'Open in terminal continues the talk' ($term -and (Get-Content out\terminal.txt -Raw) -match '^--resume 0f8fad5b-d9cb-469f-a165-70867728950e\s*$') (Get-Content out\terminal.txt -Raw -ErrorAction SilentlyContinue)

@@ -1,0 +1,422 @@
+const { app, BrowserWindow, Menu, Tray, ipcMain, screen, nativeImage, powerMonitor, globalShortcut, dialog } = require('electron');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const usage = require('./usage');
+const claude = require('./connect');
+const activity = require('./activity');
+const notes = require('./notes');
+const foreground = require('./foreground');
+const updates = require('./updates');
+const { inside, Hover, BatteryAlert, limitAlert, windowX } = require('./rules');
+
+const WIN = { width: 680, height: 264 };
+const SIZES = { rest: [188, 32], open: [620, 238], alert: [440, 72], note: [620, 160] };
+const ALERT_TIME = { needs: 10000, done: 6000, limit: 8000, battery: 8000, update: 12000, updated: 6000 };
+const SHORTCUTS = ['Ctrl+Alt+N', 'Ctrl+Alt+J'];
+
+app.commandLine.appendSwitch('disable-component-update');
+const dir = app.getPath('userData');
+const file = (name) => path.join(dir, name);
+const claudeSettings = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'settings.json');
+const obsidianFile = path.join(app.getPath('appData'), 'obsidian', 'obsidian.json');
+
+const defaults = { clock24: true, position: 'centre', hideFromShare: true, known: {}, toldLimit: null, sessions: {}, notesFolder: null, version: null, shortcut: SHORTCUTS[0] };
+let store = defaults, win, noteWin, tray, mode = 'rest', battery = null, connection = 'free', alerts = 'off', message = '';
+let quitting = false, alertTimer, alertNow = null, waiting = [], unseen = null, pinnedUntil = 0, busy = false, typingIn = null, shortcutOk = false, firstRun = false, updater = null, updateTold = null;
+const hover = new Hover(), batteryAlert = new BatteryAlert();
+
+function log(text) {
+  try {
+    if (fs.existsSync(file('notch.log')) && fs.statSync(file('notch.log')).size > 200000) fs.unlinkSync(file('notch.log'));
+    fs.appendFileSync(file('notch.log'), `${new Date().toISOString()} ${text}\n`);
+  } catch { /* the log must never stop the app */ }
+}
+process.on('uncaughtException', (error) => log('error: ' + (error.stack || error)));
+process.on('unhandledRejection', (error) => log('error: ' + (error?.stack || error)));
+
+function load() {
+  try { store = { ...defaults, ...JSON.parse(fs.readFileSync(file('settings.json'), 'utf8')) }; }
+  catch { store = { ...defaults }; return true; }
+  return false;
+}
+function save() {
+  try {
+    fs.writeFileSync(file('settings.json.tmp'), JSON.stringify(store, null, 2));
+    fs.renameSync(file('settings.json.tmp'), file('settings.json'));
+  } catch (error) { log('save: ' + error.message); }
+}
+
+// The status line script changes these files after each answer, so they show that a session is alive.
+function signs() {
+  const found = {};
+  for (const id of Object.keys(store.sessions)) {
+    try { found[id] = fs.statSync(file(`seen-${id}.txt`)).mtimeMs; } catch { /* no answer yet */ }
+  }
+  return found;
+}
+
+function send() {
+  if (!win || win.isDestroyed()) return;
+  const task = alerts === 'on' ? activity.summary(store.sessions, signs(), Date.now()) : null;
+  if (unseen === 'needs' && task?.state !== 'needs') unseen = null;
+  const state = {
+    mode, clock24: store.clock24, battery, connection, alerts, message, task, alert: alertNow,
+    dot: task?.state === 'needs' ? 'needs' : unseen,
+    shortcut: shortcutOk ? store.shortcut.replaceAll('+', ' + ') : '',
+    notes: store.notesFolder ? { file: notes.FILE, folder: path.basename(store.notesFolder) } : null,
+    update: updater && { ...updater.info }, version: app.getVersion(),
+    usage: usage.view(store.known, Date.now() / 1000)
+  };
+  for (const w of [win, noteWin]) if (w && !w.isDestroyed()) w.webContents.send('state', state);
+}
+
+function setMode(next) {
+  if (mode === next) return;
+  const last = mode;
+  mode = next;
+  if (last === 'note') hideNote();
+  if (last === 'alert') { clearTimeout(alertTimer); alertNow = null; }
+  // When the notch is small, clicks go to the app behind it.
+  win.setIgnoreMouseEvents(mode === 'rest' || mode === 'note');
+  if (mode === 'open') unseen = null;
+  else message = '';
+  send();
+  if (mode === 'rest' && waiting.length) setTimeout(nextAlert, 600);
+}
+
+// ---- Alerts
+function addAlert(alert) {
+  if (alert.kind === 'done' || alert.kind === 'needs') {
+    // While the notch is open you can already see it.
+    if (mode === 'open') return send();
+    unseen = alert.kind;
+  }
+  waiting = waiting.filter((w) => w.kind !== alert.kind);
+  waiting.push(alert);
+  nextAlert();
+}
+function nextAlert() {
+  if (mode !== 'rest' || !waiting.length || !win.isVisible()) return send();
+  waiting.sort((a, b) => Number(b.kind === 'needs') - Number(a.kind === 'needs'));
+  alertNow = waiting.shift();
+  setMode('alert');
+  endAlert(ALERT_TIME[alertNow.kind]);
+}
+function endAlert(time) {
+  clearTimeout(alertTimer);
+  alertTimer = setTimeout(() => {
+    if (mode !== 'alert') return;
+    if (inside(screen.getCursorScreenPoint(), notchBox())) return endAlert(1000);
+    setMode('rest');
+  }, time);
+}
+
+// ---- Window and mouse
+function notchBox() {
+  const [x, y] = win.getPosition(), [width, height] = SIZES[mode];
+  return { x: x + (WIN.width - width) / 2, y, width, height };
+}
+function place() {
+  if (!win || win.isDestroyed()) return;
+  const area = screen.getPrimaryDisplay().bounds;
+  const box = { x: windowX(area, WIN.width, store.position), y: area.y, ...WIN };
+  win.setBounds(box);
+  noteWin?.setBounds({ ...box, height: SIZES.note[1] + 12 });
+}
+function watchMouse() {
+  if (!win || win.isDestroyed() || !win.isVisible() || busy) return;
+  if (mode === 'alert' || mode === 'note') return; // they stay still, so you can click and type
+  const over = inside(screen.getCursorScreenPoint(), notchBox());
+  if (mode === 'open' && !over && Date.now() < pinnedUntil) return;
+  const open = hover.next(mode === 'open', over, Date.now());
+  if (open && mode === 'rest') setMode('open');
+  if (!open && mode === 'open') setMode('rest');
+}
+
+// ---- Claude Code
+let lastRead = '';
+function readUsage() {
+  let text;
+  try { text = fs.readFileSync(file('usage.json'), 'utf8').replace(/^\uFEFF/, ''); } catch { return; }
+  if (text === lastRead) return;
+  lastRead = text;
+  try {
+    store.known = usage.merge(store.known, JSON.parse(text));
+    const { session } = usage.view(store.known, Date.now() / 1000), told = limitAlert(session, store.toldLimit);
+    if (told) store.toldLimit = told;
+    save();
+    send();
+    if (told) addAlert({ kind: 'limit', left: session.left, resetsAt: session.resetsAt });
+  } catch (error) { log('usage: ' + error.message); }
+}
+function readEvents() {
+  let names;
+  try { names = fs.readdirSync(file('events')).filter((n) => n.endsWith('.json')).sort(); } catch { return; }
+  if (!names.length) return;
+  const found = [];
+  for (const name of names) {
+    const full = path.join(file('events'), name);
+    try {
+      const event = JSON.parse(fs.readFileSync(full, 'utf8').replace(/^\uFEFF/, ''));
+      const result = activity.apply(store.sessions, event, Date.now());
+      store.sessions = result.sessions;
+      if (result.alert) found.push(result.alert);
+    } catch (error) { log('event: ' + error.message); }
+    try { fs.unlinkSync(full); } catch (error) { log('event file: ' + error.message); }
+  }
+  save();
+  send();
+  if (alerts === 'on') found.forEach(addAlert);
+}
+function cleanOld() {
+  const old = Date.now() - 7 * 86400000;
+  for (const [folder, pattern] of [[dir, /^(seen-.*\.txt|usage-\d+\.tmp)$/], [file('events'), /\.tmp$/]]) {
+    let names = [];
+    try { names = fs.readdirSync(folder); } catch { continue; }
+    for (const name of names) {
+      if (!pattern.test(name)) continue;
+      try { if (fs.statSync(path.join(folder, name)).mtimeMs < old) fs.unlinkSync(path.join(folder, name)); } catch { /* try again next time */ }
+    }
+  }
+}
+const words = {
+  connected: 'Connected. Open Claude Code in a terminal and send a message.',
+  taken: 'Claude Code already has a status line, so Notch did not change it.',
+  unreadable: 'Notch could not read the Claude Code settings, so it changed nothing.',
+  failed: 'Notch could not connect. Send me notch.log and I can look.'
+};
+function refresh() {
+  connection = claude.status(claudeSettings);
+  alerts = claude.alertStatus(claudeSettings);
+  send();
+  drawTray();
+}
+function attempt(name, work) {
+  try { const result = work(); log(`${name}: ${result}`); return result; } catch (error) { log(`${name}: ${error.stack}`); return 'failed'; }
+}
+function connect() {
+  const result = attempt('connect', () => claude.connect(claudeSettings, dir));
+  if (result === 'connected' || result === 'taken') attempt('alerts', () => claude.alertsOn(claudeSettings, dir));
+  pinnedUntil = Date.now() + 7000;
+  setMode('open');
+  message = words[result];
+  refresh();
+}
+function alertsOn() {
+  const result = attempt('alerts', () => claude.alertsOn(claudeSettings, dir));
+  if (result !== 'on') { message = words[result]; pinnedUntil = Date.now() + 7000; setMode('open'); }
+  refresh();
+}
+function alertsOff() {
+  attempt('alerts', () => claude.alertsOff(claudeSettings));
+  Object.assign(store, { sessions: {} });
+  waiting = []; unseen = null;
+  save(); refresh();
+}
+function disconnect() {
+  alertsOff();
+  attempt('disconnect', () => claude.disconnect(claudeSettings));
+  store.known = {};
+  try { fs.unlinkSync(file('usage.json')); } catch { /* it may not exist */ }
+  lastRead = '';
+  save(); refresh();
+}
+
+// ---- Quick note
+function findNotesFolder() {
+  if (store.notesFolder) return;
+  store.notesFolder = notes.vaults(obsidianFile)[0] || null;
+  if (store.notesFolder) save();
+}
+// The note has its own window, because the notch itself must never take the keyboard from your app.
+function openNote() {
+  if (busy || mode === 'note') return;
+  typingIn = foreground.current();
+  if (!win.isVisible()) win.showInactive();
+  findNotesFolder();
+  setMode('note');
+  noteWin.show();
+  noteWin.moveTop();
+  noteWin.focus();
+  drawTray();
+}
+function hideNote() {
+  // If you clicked another app, that app already has the keyboard.
+  if (noteWin.isFocused() && !foreground.back(typingIn) && process.platform === 'win32') noteWin.blur();
+  noteWin.hide();
+  typingIn = null;
+}
+function toggleNote() { mode === 'note' ? setMode('rest') : openNote(); }
+function saveNote(text) {
+  let ok = false;
+  try { ok = notes.add(store.notesFolder, text); } catch (error) { log('note: ' + error.message); }
+  noteWin.webContents.send('note-result', ok);
+  if (ok) setTimeout(() => { if (mode === 'note') setMode('rest'); }, 1100);
+}
+async function chooseFolder() {
+  busy = true;
+  try {
+    const result = await dialog.showOpenDialog({ title: 'Choose the folder for your notes', defaultPath: store.notesFolder || app.getPath('documents'), properties: ['openDirectory'] });
+    if (!result.canceled && result.filePaths[0]) { store.notesFolder = result.filePaths[0]; save(); }
+  } finally { busy = false; }
+  send(); drawTray();
+  if (mode === 'note') noteWin.focus();
+}
+function setShortcut() {
+  globalShortcut.unregisterAll();
+  shortcutOk = false;
+  if (!store.shortcut) return;
+  try { shortcutOk = globalShortcut.register(store.shortcut, toggleNote); } catch (error) { log('shortcut: ' + error.message); }
+  if (!shortcutOk) log(`shortcut ${store.shortcut} is used by another app`);
+}
+
+// ---- Updates
+function updateChanged(info) {
+  send();
+  drawTray();
+  if (info.state === 'ready' && updateTold !== info.version) { updateTold = info.version; addAlert({ kind: 'update', version: info.version }); }
+}
+function checkNow() {
+  pinnedUntil = Date.now() + 6000;
+  setMode('open');
+  updater.check(true);
+}
+
+// ---- Settings menu
+// The installed app, not the files for developers, can start with Windows.
+const canAutoStart = () => process.platform === 'win32' && app.isPackaged;
+
+function menu() {
+  const change = (values) => { Object.assign(store, values); save(); place(); for (const w of [win, noteWin]) w.setContentProtection(store.hideFromShare); send(); drawTray(); };
+  const folders = [...new Set([...notes.vaults(obsidianFile), store.notesFolder].filter(Boolean))];
+  return Menu.buildFromTemplate([
+    connection === 'connected' ? { label: 'Disconnect Claude Code', click: disconnect } : { label: 'Connect Claude Code', click: connect },
+    { label: 'Claude alerts', type: 'checkbox', checked: alerts === 'on', click: () => (alerts === 'on' ? alertsOff() : alertsOn()) },
+    { type: 'separator' },
+    { label: 'Quick note', click: openNote },
+    { label: 'Save notes in', submenu: [
+      ...folders.map((folder) => ({ label: path.basename(folder).replaceAll('&', '&&'), sublabel: folder, type: 'radio', checked: store.notesFolder === folder, click: () => change({ notesFolder: folder }) })),
+      { type: 'separator' },
+      { label: 'Another folder...', click: chooseFolder }] },
+    { label: 'Note shortcut', submenu: [...SHORTCUTS, null].map((keys) => ({
+      label: keys ? keys + (keys === store.shortcut && !shortcutOk ? ' (used by another app)' : '') : 'None', type: 'radio', checked: store.shortcut === keys,
+      click: () => { store.shortcut = keys; setShortcut(); change({}); } })) },
+    { type: 'separator' },
+    { label: 'Position', submenu: ['left', 'centre', 'right'].map((p) => ({
+      label: p[0].toUpperCase() + p.slice(1), type: 'radio', checked: store.position === p, click: () => change({ position: p }) })) },
+    { label: '24-hour clock', type: 'checkbox', checked: store.clock24, click: () => change({ clock24: !store.clock24 }) },
+    { label: 'Hide when I share my screen', type: 'checkbox', checked: store.hideFromShare, click: () => change({ hideFromShare: !store.hideFromShare }) },
+    { label: 'Start with Windows', type: 'checkbox', enabled: canAutoStart(), checked: canAutoStart() && app.getLoginItemSettings().openAtLogin,
+      click: (item) => { app.setLoginItemSettings({ openAtLogin: item.checked }); drawTray(); } },
+    { type: 'separator' },
+    ...(!updater ? [] : updater.info.state === 'ready'
+      ? [{ label: `Restart and update to ${updater.info.version}`, click: () => updater.install() }]
+      : [{ label: 'Check for updates', click: checkNow }]),
+    { label: `Version ${app.getVersion()}`, enabled: false },
+    { type: 'separator' },
+    { label: win.isVisible() ? 'Hide the notch' : 'Show the notch', click: () => { setMode('rest'); win.isVisible() ? win.hide() : win.showInactive(); drawTray(); } },
+    { label: 'Quit', click: () => app.quit() }
+  ]);
+}
+function drawTray() { tray?.setContextMenu(menu()); }
+
+function makeWindow(page, options) {
+  const w = new BrowserWindow({
+    ...WIN, show: false, frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false,
+    fullscreenable: false, skipTaskbar: true, hasShadow: false, thickFrame: false, alwaysOnTop: true, title: 'Notch', ...options,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, spellcheck: false }
+  });
+  w.setAlwaysOnTop(true, 'screen-saver');
+  w.setContentProtection(store.hideFromShare);
+  w.on('show', () => w.setContentProtection(store.hideFromShare));
+  // The notch never needs the internet, so it blocks every web request.
+  const { session } = w.webContents;
+  session.setSpellCheckerEnabled(false);
+  session.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (_details, done) => done({ cancel: true }));
+  w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  w.webContents.on('will-navigate', (event) => event.preventDefault());
+  w.webContents.on('render-process-gone', (_event, why) => { log(`${page} stopped: ${why.reason}`); if (why.reason !== 'clean-exit') w.reload(); });
+  w.loadFile(path.join(__dirname, page));
+  return w;
+}
+function create() {
+  win = makeWindow('index.html', { focusable: false });
+  win.setIgnoreMouseEvents(true);
+  noteWin = makeWindow('note.html', { height: SIZES.note[1] + 12 });
+  // You clicked another app. The text stays in the box for next time.
+  noteWin.on('blur', () => { if (mode === 'note' && noteWin.isVisible() && !busy) setMode('rest'); });
+  noteWin.on('close', (event) => { if (!quitting) { event.preventDefault(); setMode('rest'); } });
+  place();
+}
+
+// The uninstaller runs this.
+if (process.argv.includes('--clean-up')) {
+  attempt('clean-up', () => claude.alertsOff(claudeSettings));
+  attempt('clean-up', () => claude.disconnect(claudeSettings));
+  if (process.platform === 'win32') app.setLoginItemSettings({ openAtLogin: false });
+  app.exit(0);
+} else if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on('second-instance', () => { if (win) { win.showInactive(); pinnedUntil = Date.now() + 4000; setMode('open'); drawTray(); } });
+  app.on('window-all-closed', () => app.quit());
+  app.on('before-quit', () => { quitting = true; });
+  app.on('will-quit', () => globalShortcut.unregisterAll());
+
+  ipcMain.on('ready', () => {
+    win.showInactive();
+    send();
+    if (store.version !== app.getVersion()) {
+      const updated = Boolean(store.version);
+      store.version = app.getVersion();
+      save();
+      if (updated) addAlert({ kind: 'updated', version: store.version });
+    }
+    if (firstRun) { firstRun = false; pinnedUntil = Date.now() + 9000; setMode('open'); }
+  });
+  ipcMain.on('battery', (_event, value) => {
+    battery = value;
+    if (value && batteryAlert.next(value)) addAlert({ kind: 'battery', level: value.level });
+    else send();
+  });
+  ipcMain.on('connect', connect);
+  ipcMain.on('alerts-on', alertsOn);
+  ipcMain.on('close-alert', () => setMode('rest'));
+  ipcMain.on('install-update', () => updater?.install());
+  ipcMain.on('open-note', openNote);
+  ipcMain.on('close-note', () => { if (mode === 'note') setMode('rest'); });
+  ipcMain.on('save-note', (_event, text) => saveNote(String(text).slice(0, 4000)));
+  ipcMain.on('choose-folder', chooseFolder);
+  ipcMain.on('menu', () => {
+    busy = true;
+    menu().popup({ window: win, callback: () => { busy = false; } });
+  });
+
+  app.whenReady().then(() => {
+    fs.mkdirSync(dir, { recursive: true });
+    firstRun = load();
+    if (firstRun) save();
+    log(`start ${app.getVersion()} on ${os.release()}, focus ${foreground.ready ? 'ready' : 'off ' + (foreground.error || '')}`);
+    connection = claude.status(claudeSettings);
+    alerts = claude.alertStatus(claudeSettings);
+    create();
+    tray = new Tray(nativeImage.createFromPath(path.join(__dirname, '..', 'assets', 'tray.png')));
+    tray.setToolTip('Notch');
+    findNotesFolder();
+    setShortcut();
+    if (app.isPackaged) {
+      try { updater = updates.start({ app, log, changed: updateChanged }); } catch (error) { log('updater: ' + error.message); }
+    }
+    drawTray();
+    cleanOld();
+    readUsage();
+    setInterval(watchMouse, 60);
+    setInterval(readEvents, 400);
+    setInterval(readUsage, 2000);
+    setInterval(send, 15000);
+    // Other windows that stay on top can cover the notch. This puts it back.
+    setInterval(() => { if (win.isVisible() && !busy && mode !== 'note') win.moveTop(); }, 3000);
+    for (const name of ['display-metrics-changed', 'display-added', 'display-removed']) screen.on(name, place);
+    powerMonitor.on('resume', () => { place(); send(); });
+  });
+}

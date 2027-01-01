@@ -1,0 +1,57 @@
+{
+  "name": "notch",
+  "productName": "Notch",
+  "version": "2.1.0",
+  "description": "A small notch for Windows: clock, Claude usage and alerts, battery and quick notes",
+  "author": "HavinduLiyanage",
+  "private": true,
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "dist": "electron-builder --win nsis --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.8.3",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.havindu.notch",
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json",
+      "!**/node_modules/@koromix/koffi-linux-*/**",
+      "!**/node_modules/koffi/{doc,vendor}/**"
+    ],
+    "electronLanguages": [
+      "en-US"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "createDesktopShortcut": false,
+      "artifactName": "Notch-Setup-${version}.${ext}",
+      "include": "build/installer.nsh"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "HavinduLiyanage",
+      "repo": "windows-notch-app"
+    },
+    "npmRebuild": false
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11",
+    "koffi": "3.6.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/HavinduLiyanage/windows-notch-app.git"
+  }
+}

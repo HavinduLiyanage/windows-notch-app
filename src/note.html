@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'">
+<title>Quick note</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="shell" data-mode="rest">
+<i class="corner left"></i><i class="corner right"></i>
+<div id="body">
+<form class="layer note" id="noteForm">
+  <div class="noteTop"><label for="noteText">Quick note</label><span id="noteTime"></span></div>
+  <div class="box"><input id="noteText" type="text" maxlength="4000" placeholder="Type your idea" autocomplete="off"><button id="noteSave">Save</button></div>
+  <div class="help"><span id="noteHelp" role="status"></span><button id="chooseFolder" type="button">Choose a folder</button></div>
+</form>
+</div>
+</div>
+<script src="note.js"></script>
+</body>
+</html>

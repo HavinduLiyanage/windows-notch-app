@@ -1,0 +1,140 @@
+# Installs the app on a test computer, uses it with a real mouse and keyboard, and takes pictures.
+$ErrorActionPreference = 'Continue'
+New-Item -ItemType Directory -Force out | Out-Null
+$report = @(); $failed = 0
+function Say($text) { $script:report += $text; Write-Host $text }
+function Check($name, $ok, $more = '') { if ($ok) { Say "PASS  $name" } else { $script:failed++; Say "FAIL  $name  $more" } }
+Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+Add-Type @"
+using System; using System.Text; using System.Runtime.InteropServices; using System.Collections.Generic;
+public static class W {
+  delegate bool Each(IntPtr h, IntPtr p);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each e, IntPtr p);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern bool GetWindowDisplayAffinity(IntPtr h, out uint a);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  public static string Title(IntPtr h) { var s = new StringBuilder(200); GetWindowText(h, s, 200); return s.ToString(); }
+  public static uint Pid(IntPtr h) { uint p; GetWindowThreadProcessId(h, out p); return p; }
+  public static List<IntPtr> Visible() { var l = new List<IntPtr>(); EnumWindows((h, p) => { if (IsWindowVisible(h)) l.Add(h); return true; }, IntPtr.Zero); return l; }
+}
+"@
+[W]::SetProcessDPIAware() | Out-Null
+$screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+Say "Windows $([Environment]::OSVersion.Version), screen $($screen.Width)x$($screen.Height), PowerShell $($PSVersionTable.PSVersion)"
+$mid = [int]($screen.Width / 2)
+function Shot($name) {
+  $b = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+  $g = [System.Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0, 0, 0, 0, $b.Size); $g.Dispose()
+  $b.Save("$PWD\out\$name.png"); $b.Dispose()
+}
+function Pixel($x, $y) { $b = New-Object System.Drawing.Bitmap 1, 1; $g = [System.Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($x, $y, 0, 0, $b.Size); $c = $b.GetPixel(0, 0); $g.Dispose(); $b.Dispose(); $c }
+function Dark($x, $y) { $c = Pixel $x $y; ($c.R + $c.G + $c.B) -lt 60 }
+function Mouse($x, $y, [switch]$click) { [W]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 250; if ($click) { [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) } }
+function Keys($list) { foreach ($k in $list) { [W]::keybd_event($k, 0, 0, [UIntPtr]::Zero) }; Start-Sleep -Milliseconds 60; [array]::Reverse($list); foreach ($k in $list) { [W]::keybd_event($k, 0, 2, [UIntPtr]::Zero) } }
+function NotchWindows { $ids = @(Get-Process Notch -ErrorAction SilentlyContinue | ForEach-Object Id); [W]::Visible() | Where-Object { $ids -contains [int][W]::Pid($_) } }
+function Until($seconds, [scriptblock]$test) { $end = (Get-Date).AddSeconds($seconds); while ((Get-Date) -lt $end) { if (& $test) { return $true }; Start-Sleep -Milliseconds 300 }; return $false }
+
+$data = "$env:APPDATA\Notch"; $app = "$env:LOCALAPPDATA\Programs\notch\Notch.exe"; $settings = "$HOME\.claude\settings.json"
+$vault = "$HOME\Documents\Test Vault"
+New-Item -ItemType Directory -Force $data, $vault, "$HOME\.claude", "$env:APPDATA\obsidian" | Out-Null
+$before = '{"model":"opus","hooks":{"Stop":[{"hooks":[{"type":"command","command":"mine"}]}]}}'
+[IO.File]::WriteAllText($settings, $before)
+[IO.File]::WriteAllText("$env:APPDATA\obsidian\obsidian.json", (@{ vaults = @{ a = @{ path = $vault; ts = 1; open = $true } } } | ConvertTo-Json -Depth 5))
+[IO.File]::WriteAllText("$data\settings.json", '{"hideFromShare":false,"version":"1.0.0"}')
+
+$setup = Get-ChildItem dist\Notch-Setup-*.exe | Select-Object -First 1
+Start-Process $setup.FullName -ArgumentList '/S' -Wait
+Check 'installs' (Test-Path $app)
+# The update test uses a server on this computer.
+[IO.File]::WriteAllText("$env:LOCALAPPDATA\Programs\notch\resources\app-update.yml", "provider: generic`nurl: http://127.0.0.1:8123/`nupdaterCacheDirName: notch-updater`n")
+
+# A big editor window behind the notch, with the keyboard in it
+$form = Start-Process powershell -PassThru -ArgumentList '-NoProfile', '-Command', "Add-Type -AssemblyName System.Windows.Forms; `$f = New-Object Windows.Forms.Form; `$f.Text = 'Editor'; `$f.WindowState = 'Maximized'; `$t = New-Object Windows.Forms.TextBox; `$t.Multiline = `$true; `$t.Dock = 'Fill'; `$t.Font = New-Object Drawing.Font 'Segoe UI', 16; `$t.Add_TextChanged({ [IO.File]::WriteAllText('$PWD\out\editor.txt', `$t.Text) }); `$f.Controls.Add(`$t); [Windows.Forms.Application]::Run(`$f)"
+$editor = [IntPtr]::Zero
+Until 20 { $script:editor = [W]::Visible() | Where-Object { [W]::Title($_) -eq 'Editor' } | Select-Object -First 1; $null -ne $script:editor } | Out-Null
+Mouse $mid 500 -click; Start-Sleep 1
+
+$env:ELECTRON_ENABLE_LOGGING = '1'
+Start-Process $app
+Check 'notch is on the screen' (Until 40 { (NotchWindows).Count -ge 1 })
+Start-Sleep 3; Shot '1-updated'
+Check 'the editor keeps the keyboard at start' ([W]::GetForegroundWindow() -eq $editor) ([W]::Title([W]::GetForegroundWindow()))
+Start-Sleep 7; Shot '2-small'
+
+Mouse $mid 10; Start-Sleep 2; Shot '3-open'
+Check 'opens under the mouse' (Dark ($mid - 295) 100)
+Mouse ($mid - 160) 110; Start-Sleep -Milliseconds 300; Mouse ($mid + 50) 110 -click; Start-Sleep 2; Shot '4-connected'
+Check 'connect button works' ((Get-Content $settings -Raw) -match 'notch-usage' -and (Get-Content $settings -Raw) -match 'notch-event') (Get-Content $settings -Raw)
+Mouse $mid 500; Start-Sleep 9
+
+# Run the commands exactly as Claude Code would
+$now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); $s = Get-Content $settings -Raw | ConvertFrom-Json
+$shells = @{ powershell = { param($c, $in) $in | powershell -NoProfile -Command $c } }
+$bash = "$env:ProgramFiles\Git\bin\bash.exe"
+$line = $s.statusLine.command; $hook = ($s.hooks.UserPromptSubmit | Select-Object -First 1).hooks[0].command
+$usage = @{ session_id = 's1'; cost = @{ total_api_duration_ms = 5 }; rate_limits = @{ five_hour = @{ used_percentage = 38; resets_at = $now + 8040 }; seven_day = @{ used_percentage = 19; resets_at = $now + 340000 } } } | ConvertTo-Json -Compress -Depth 5
+function AsClaude($command, $json) { [IO.File]::WriteAllText("$PWD\out\in.json", $json); & $bash -c "$command < out/in.json" }
+Say "status line says: $(AsClaude $line $usage)"
+AsClaude $hook '{"session_id":"s1","cwd":"C:\\x\\client-website","hook_event_name":"UserPromptSubmit"}'
+Start-Sleep 3
+AsClaude $hook '{"session_id":"s1","cwd":"C:\\x\\client-website","hook_event_name":"Notification","notification_type":"permission_prompt"}'
+Start-Sleep 2; Shot '5-needs-you'
+Check 'alert shows' (Dark ($mid - 205) 60)
+Start-Sleep 11; Shot '6-dot'
+Mouse $mid 10; Start-Sleep 2; Shot '7-open-usage'; Mouse $mid 500; Start-Sleep 1
+
+# Quick note: the keyboard must go to the note and back to the editor
+Mouse $mid 500 -click; Start-Sleep 1
+[System.Windows.Forms.SendKeys]::SendWait('before '); Start-Sleep 1
+Keys @(0x11, 0x12, 0x4E); Start-Sleep 2; Shot '8-note'
+Check 'the note gets the keyboard' ([W]::GetForegroundWindow() -ne $editor)
+[System.Windows.Forms.SendKeys]::SendWait('An idea from the test'); Start-Sleep -Milliseconds 500; Shot '9-note-typed'
+[System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 3; Shot '10-after-note'
+Check 'the keyboard goes back to the editor' ([W]::GetForegroundWindow() -eq $editor) ([W]::Title([W]::GetForegroundWindow()))
+[System.Windows.Forms.SendKeys]::SendWait('after'); Start-Sleep 1
+$inbox = Get-Content "$vault\Inbox.md" -Raw -ErrorAction SilentlyContinue; $typed = Get-Content out\editor.txt -Raw -ErrorAction SilentlyContinue
+Check 'note is saved' ($inbox -match '^- \d{4}-\d\d-\d\d \d\d:\d\d An idea from the test') $inbox
+Check 'typing continues in the editor' ($typed -eq 'before after') $typed
+# The same from the button
+Mouse $mid 10; Start-Sleep 2; Mouse ($mid + 130) 166 -click; Start-Sleep 2; Shot '11-note-button'
+[System.Windows.Forms.SendKeys]::SendWait('two{ESC}'); Start-Sleep 2
+Check 'Esc closes the note and the editor has the keyboard' ([W]::GetForegroundWindow() -eq $editor) ([W]::Title([W]::GetForegroundWindow()))
+
+# Hidden when you share the screen
+Get-Process Notch | Stop-Process -Force; Start-Sleep 2
+$j = Get-Content "$data\settings.json" -Raw | ConvertFrom-Json; $j.hideFromShare = $true; [IO.File]::WriteAllText("$data\settings.json", ($j | ConvertTo-Json -Depth 8))
+$server = Start-Process node -PassThru -WindowStyle Hidden -ArgumentList 'test/serve.js', 'dist-next'
+Start-Process $app; Until 40 { (NotchWindows).Count -ge 1 } | Out-Null; Start-Sleep 4
+$a = [uint32]0; $all = @(NotchWindows | ForEach-Object { [W]::GetWindowDisplayAffinity($_, [ref]$a) | Out-Null; $a })
+Say "capture setting of the windows: $($all -join ', ') (17 means hidden)"
+Check 'hidden from screen capture' ($all -contains 17); Shot '12-hidden'
+
+# A real update from one version to the next
+$ready = Until 150 { (Get-Content "$data\notch.log" -Raw) -match 'update 99.0.0 is ready' }
+Check 'finds and downloads the update' $ready ((Get-Content "$data\notch.log" -Tail 5) -join ' | ')
+Start-Sleep 2; Mouse ($mid + 80) 36 -click
+$new = Until 120 { (Get-Content "$data\notch.log" -Raw) -match 'start 99.0.0' }
+Check 'one click installs it and starts it again' $new ((Get-Content "$data\notch.log" -Tail 5) -join ' | ')
+$j = Get-Content $settings -Raw; Check 'the update keeps the Claude Code connection' ($j -match 'notch-usage' -and $j -match 'notch-event')
+Stop-Process $server.Id -Force; Start-Sleep 3
+
+Get-Process Notch -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
+$un = Get-ChildItem "$env:LOCALAPPDATA\Programs\notch\Uninstall*.exe" | Select-Object -First 1
+Start-Process $un.FullName -ArgumentList '/S' -Wait; Until 60 { -not (Test-Path $app) } | Out-Null
+Check 'uninstalls' (-not (Test-Path $app))
+$after = (Get-Content $settings -Raw | ConvertFrom-Json | ConvertTo-Json -Compress -Depth 8)
+Check 'Claude Code settings are as before' ($after -eq $before) $after
+
+Say '--- notch.log'; Get-Content "$data\notch.log" -ErrorAction SilentlyContinue | ForEach-Object { Say $_ }
+$form | Stop-Process -Force -ErrorAction SilentlyContinue
+[IO.File]::WriteAllLines("$PWD\out\report.txt", [string[]]$report)
+Remove-Item out\in.json -ErrorAction SilentlyContinue
+if ($failed) { exit 1 }

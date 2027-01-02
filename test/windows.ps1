@@ -220,6 +220,12 @@ function Player { (Get-Content out\player.txt -Raw -ErrorAction SilentlyContinue
 Check 'the song of a real media app shows' $ok "$(Words) / player: $(Player) / log: $((Get-Content $log3 | Select-Object -Last 4) -join ' ')"
 Mouse $mid 10; Start-Sleep 1; Press 'Pause the music'; $ok = Until 8 { (Player) -match 'pause' }; Check 'the notch can pause the music' $ok (Player)
 Press 'Next song'; $ok = Until 8 { (Words) -match 'Second song' }; Shot '25-next'; Check 'the notch can go to the next song' $ok "$(Words) / $(Player)"
+# A new song while the notch is small: its name for 4 seconds, then small again. The player changes the song when this file exists.
+Press 'Play the music'; $null = Until 8 { (Player) -match 'pause.* play' }; Mouse $mid 600 -click; Start-Sleep 5; $before = Words
+New-Item out\next-song -ItemType File -Force | Out-Null; $ok = Until 8 { (Words) -match 'Third song' }; Start-Sleep -Milliseconds 700; $wide = Dark ($mid - 150) 20; Shot '26-look'
+Mouse ($mid - 150) 10; Start-Sleep 1; $still = (Words) -notmatch 'Quick note'; Mouse $mid 600
+Check 'the small notch shows a new song' ($ok -and $wide -and $still -and $before -notmatch 'song') "before: $before / ok $ok, wide $wide, not open under the mouse $still / $(Words) / $(Player)"
+$ok = Until 8 { (Words) -notmatch 'Third song' }; Start-Sleep 1; $wide = Dark ($mid - 150) 20; Shot '27-calm'; Check 'the notch is small again after the new song' ($ok -and -not $wide) "$(Words) / wide $wide"
 $ms = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -match 'notch-music' }; Say "music script: $($ms.Count) running, $([math]::Round(($ms | Measure-Object WorkingSetSize -Sum).Sum / 1MB)) MB, processor $([math]::Round(($ms | ForEach-Object { ($_.UserModeTime + $_.KernelModeTime) / 1e7 } | Measure-Object -Sum).Sum, 1)) s"
 Get-Process electron -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 5
 $left = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -match 'notch-music' }); Check 'the music script stops with the notch' ($left.Count -eq 0)

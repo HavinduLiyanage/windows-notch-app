@@ -19,4 +19,5 @@ app.whenReady().then(async () => {
     song('Morning light'); a.play().catch((e) => console.log('problem ' + e));
   </script>`);
   w.loadFile(path.join(out, 'player.html'));
+  const flag = path.join(out, 'next-song'), timer = setInterval(() => { if (fs.existsSync(flag)) { clearInterval(timer); w.webContents.executeJavaScript("song('Third song')"); } }, 200);
 });

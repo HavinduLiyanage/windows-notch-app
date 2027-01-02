@@ -12,12 +12,13 @@ const calendar = require('./calendar');
 const claudeAsk = require('./ask');
 const plan = require('./plan');
 const limits = require('./limits');
-const { Music } = require('./music');
+const { Music, Look } = require('./music');
 const { Work, dayOf } = require('./work');
 const { inside, Hover, BatteryAlert, limitAlert, windowX } = require('./rules');
 
 const WIN = { width: 680, height: 600 };
 const REST = { width: 188, height: 32 };
+const LOOK = 4000; // the small notch shows the name of a new song for 4 seconds
 const SCALES = [0.8, 0.85, 0.9, 0.95, 1]; // size of the open notch. The small notch always stays at 100%.
 const zoom = () => (SCALES.includes(store.scale) ? store.scale : 0.9);
 const PANELS = ['note', 'ask', 'calendar', 'add'];
@@ -90,7 +91,7 @@ function send() {
   const state = {
     mode, page, selected, job: jobAt, jobs, help: { block: help.block, busy: help.busy, text: help.text, ok: help.ok }, notice, message,
     prefs: { clock24: store.clock24, hover: store.hover, corner: store.corner, music: store.music, share: store.hideFromShare, rest: store.rest, zoom: zoom(), scales: SCALES },
-    song: music?.song || null, battery, connection, alerts, planSetting, alert: alertNow, dot: jobs[0]?.state === 'needs' ? 'needs' : unseen,
+    song: music?.song || null, look: looking, battery, connection, alerts, planSetting, alert: alertNow, dot: jobs[0]?.state === 'needs' ? 'needs' : unseen,
     shortcut: shortcutOk.note ? store.shortcut.replaceAll('+', ' + ') : '', askShortcut: shortcutOk.ask ? store.askShortcut.replaceAll('+', ' + ') : '',
     work: work.view(now),
     agenda: events.filter((e) => !e.plan && (e.allDay ? e.start <= now && e.end > now : dayOf(e.start) === dayOf(now))).map(({ id, title, start, end, allDay, join }) => ({ id, title, start, end, allDay, join })),
@@ -117,7 +118,7 @@ function setMode(next) {
   if (PANELS.includes(last) && !PANELS.includes(mode)) hidePanel();
   if (last === 'alert') { clearTimeout(alertTimer); alertNow = null; }
   outside = 0;
-  if (mode === 'open') { unseen = null; foreground.pressed(); askLimits(true); }
+  if (mode === 'open') { unseen = null; looking = false; foreground.pressed(); askLimits(true); }
   else message = '';
   if (mode === 'rest') { work.settle(Date.now()); notice = ''; peek = false; }
   letClicksPass();
@@ -174,7 +175,8 @@ function endAlert(time) {
 // The window is bigger than the black shape. The screen tells the real size of the shape.
 function notchBox() {
   const [x, y] = win.getPosition(), z = zoom();
-  const box = sizeMode === mode ? size : mode === 'rest' ? REST : { width: 620 * z, height: 60 * z };
+  // While it shows a new song it is wider, but the mouse must not open it there by accident.
+  const box = mode === 'rest' && looking ? REST : sizeMode === mode ? size : mode === 'rest' ? REST : { width: 620 * z, height: 60 * z };
   return { x: x + (WIN.width - box.width) / 2, y, width: box.width, height: box.height };
 }
 function place() {
@@ -638,9 +640,18 @@ function setRing() {
 }
 
 // ---- Spotify
-let music = null;
+let music = null, looking = false, lookTimer;
+const look = new Look();
+function newSong(song) {
+  if (look.next(song) && mode !== 'open') { // in the open notch you see the song already
+    looking = true;
+    clearTimeout(lookTimer);
+    lookTimer = setTimeout(() => { looking = false; send(); }, LOOK);
+  } else if (!song?.playing) looking = false;
+  send();
+}
 function setMusic() {
-  music ||= new Music({ dir, onChange: () => send(), log: (t) => log('music: ' + t), picture: (bytes) => { const p = nativeImage.createFromBuffer(bytes); return p.isEmpty() ? '' : 'data:image/jpeg;base64,' + p.resize({ width: 96, height: 96, quality: 'good' }).toJPEG(85).toString('base64'); } });
+  music ||= new Music({ dir, onChange: newSong, log: (t) => log('music: ' + t), picture: (bytes) => { const p = nativeImage.createFromBuffer(bytes); return p.isEmpty() ? '' : 'data:image/jpeg;base64,' + p.resize({ width: 96, height: 96, quality: 'good' }).toJPEG(85).toString('base64'); } });
   if (store.music) music.start(); else music.stop();
 }
 // The uninstaller runs this.

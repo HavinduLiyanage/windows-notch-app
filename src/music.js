@@ -26,13 +26,15 @@ while ($true) {
       $p = Wait ($session.TryGetMediaPropertiesAsync()) $PropsType
       $now = [string]$p.Title + '|' + [string]$p.Artist
       if ($now -ne $song) { $song = $now; $cover = ''; $tries = 0 }
-      # The picture can come a little later than the name of the song.
-      if (-not $cover -and $tries -lt 4 -and $p.Title) {
+      # The picture can come a little later than the name of the song. Until then Windows can give no picture, or the old one. So look 4 times.
+      if ($tries -lt 4 -and $p.Title) {
         $tries++
-        if ($p.Thumbnail) {
-          $s = Wait ($p.Thumbnail.OpenReadAsync()) $StreamType
-          if ($s.Size -gt 0 -and $s.Size -lt 3000000) { $m = New-Object IO.MemoryStream; $r = [IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($s); $r.CopyTo($m); $cover = [Convert]::ToBase64String($m.ToArray()); $r.Dispose() }
-        }
+        try {
+          if ($p.Thumbnail) {
+            $s = Wait ($p.Thumbnail.OpenReadAsync()) $StreamType
+            if ($s.Size -gt 0 -and $s.Size -lt 3000000) { $m = New-Object IO.MemoryStream; $r = [IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($s); $r.CopyTo($m); $cover = [Convert]::ToBase64String($m.ToArray()); $r.Dispose() }
+          }
+        } catch { }
       }
       $state = @{ open = $true; title = [string]$p.Title; artist = [string]$p.Artist; playing = ($session.GetPlaybackInfo().PlaybackStatus.ToString() -eq 'Playing'); cover = $cover }
     }
@@ -104,4 +106,10 @@ class Music {
   stop() { this.wanted = false; clearTimeout(this.timer); const child = this.child; this.child = null; if (child) { child.stdin.end(); setTimeout(() => { if (child.exitCode === null) child.kill(); }, 2000).unref?.(); } this.set(null); }
 }
 
-module.exports = { Music, text, SCRIPT, app: 'spotify' };
+// Says when the small notch must show the name: one time for each new song that plays. Not when you pause and go on.
+class Look {
+  constructor() { this.title = null; }
+  next(song) { if (!song?.playing || song.title === this.title) return false; this.title = song.title; return true; }
+}
+
+module.exports = { Music, Look, text, SCRIPT, app: 'spotify' };

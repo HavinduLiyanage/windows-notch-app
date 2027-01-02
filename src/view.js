@@ -16,12 +16,15 @@ const say = (j) => (j.state === 'needs' ? 'Claude needs you' : j.state === 'work
 const stepWords = (j) => (j.steps.length ? (j.at2 < 0 ? `${j.steps.length} of ${j.steps.length}` : `${j.at2 + 1} of ${j.steps.length}`) : '');
 
 // ---- Small
+const showsName = () => S.mode === 'rest' && S.look && S.song?.playing && S.work.mode !== 'break' && !active() && !jobs().some((j) => j.state === 'needs' || j.state === 'working');
 function small() {
   const w = S.work, rest = w.mode === 'break', job = jobs().find((j) => j.state === 'needs' || j.state === 'working'), timing = rest || active(), alone = job && !timing;
   const label = rest ? (w.over ? 'Break is over' : 'Break') : active() ? w.task.steps[Math.min(w.task.at, w.task.steps.length - 1)].name : alone ? (job.state === 'needs' ? 'Claude needs you' : job.doing || (job.steps.length ? `Claude, step ${stepWords(job)}` : 'Claude is working')) :
     S.usage.session.state === 'live' ? percent() : S.usage.session.state === 'reset' ? 'New' : new Date().toLocaleDateString('en-US', { weekday: 'short', day: 'numeric' });
-  const mark = S.dot && !alone ? `<i class="signal ${TONE[S.dot]}"></i>` : timing && job ? dot(job) : S.song?.playing && !alone ? bars : '';
-  return [timing ? 316 : alone ? 250 : 188, `<div class="compact row">${alone ? dot(job) : timing ? img : rings(17)}<span class="clip grow">${clean(label)}</span>${timing ? `<span data-timer class="${rest ? 'green' : 'accent'}"></span>` : ''}${mark}<span class="time" data-clock></span></div>`];
+  const song = S.song?.playing ? S.song : null, signal = S.dot && !alone ? `<i class="signal ${TONE[S.dot]}"></i>` : timing && job ? dot(job) : '', time = '<span class="time" data-clock></span>';
+  // A new song: for a short time you see its name. Your task and the work of Claude always come first.
+  if (showsName()) return [330, `<div class="compact row look">${cover(song)}<span class="clip grow"><b>${clean(song.title)}</b>${song.artist ? `<span class="by">${clean(song.artist)}</span>` : ''}</span>${signal || bars}${time}</div>`];
+  return [timing ? 316 : alone ? 250 : 188, `<div class="compact row">${alone ? dot(job) : timing ? img : rings(17)}<span class="clip grow">${clean(label)}</span>${timing ? `<span data-timer class="${rest ? 'green' : 'accent'}"></span>` : ''}${signal}${song ? cover(song) : ''}${time}</div>`];
 }
 
 // ---- Alerts
@@ -76,11 +79,11 @@ function claudeTile() {
 }
 // The song of Spotify. Only when the Spotify app is open.
 const bars = '<i class="bars" aria-label="Music plays"><i></i><i></i><i></i></i>';
+const cover = (s) => (s.cover ? `<img class="cover" alt="" draggable="false" src="${clean(s.cover)}">` : `<span class="cover">${ico('Music', 17)}</span>`);
 function player() {
   const s = S.song;
   if (!s) return '';
-  const cover = s.cover ? `<img class="cover" alt="" draggable="false" src="${clean(s.cover)}">` : `<span class="cover">${ico('Music', 17)}</span>`;
-  return `<div class="song">${btn('openMusic', `${cover}<span class="grow"><b class="clip">${clean(s.title)}</b><small class="clip">${clean(s.artist || 'Spotify')}</small></span>`, 'grow left', 'aria-label="Open Spotify" title="Open Spotify"')}${s.playing ? bars : ''}
+  return `<div class="song">${btn('openMusic', `${cover(s)}<span class="grow"><b class="clip">${clean(s.title)}</b><small class="clip">${clean(s.artist || 'Spotify')}</small></span>`, 'grow left', 'aria-label="Open Spotify" title="Open Spotify"')}${s.playing ? bars : ''}
     ${btn('song', ico('SkipBack', 17), 'icon', 'data-value="back" aria-label="Song before" title="Song before"')}${btn('song', ico(s.playing ? 'Pause' : 'Play', 17), 'icon', `data-value="toggle" aria-label="${s.playing ? 'Pause the music' : 'Play the music'}" title="${s.playing ? 'Pause' : 'Play'}"`)}${btn('song', ico('SkipForward', 17), 'icon', 'data-value="next" aria-label="Next song" title="Next song"')}</div>`;
 }
 const nav = () => `<nav aria-label="Shortcuts" class="tabs">${btn('today', ico('CalendarDays') + 'Today', '')}${btn('openNote', ico('SquarePen') + 'Quick note', '')}${btn('openAsk', claudeMark + (S.talk.running ? 'Claude is thinking' : 'Ask Claude'), '')}</nav>`;
@@ -188,7 +191,7 @@ function draw() {
   if (mode === 'rest') [width, html] = small();
   else if (mode === 'alert' && S.alert) { width = 452; html = strip(); }
   else html = header(page) + `<section class="stage">${VIEWS[page]()}</section>${page === 'home' ? nav() : ''}${btn('collapse', '', 'handle', 'aria-label="Close" tabindex="-1"')}`;
-  const name = mode === 'open' ? page : mode, fresh = name !== lastPage;
+  const name = mode === 'open' ? page : showsName() ? 'look' : mode, fresh = name !== lastPage;
   root.className = `${mode === 'rest' ? 'mini' : mode === 'alert' ? 'alert' : ''} ${mode === 'rest' && !S.prefs.hover ? 'click' : ''}`.trim();
   root.dataset.page = name;
   document.documentElement.style.setProperty('--small', (mode === 'rest' ? width / S.prefs.zoom : width) + 'px'); // the small notch keeps its size

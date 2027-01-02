@@ -1,2 +1,2 @@
-- **New, Spotify:** when the Spotify app is open on your computer, the notch shows the song, the artist and the cover, with back, play, pause and next. You do not need to sign in. You can turn it off in the settings of the notch.
-- **Better, Claude:** the notch shows your request and what Claude Code does for it right now, for example "Editing menu.js". The small notch shows it too. Before, you had to turn on the plan for this.
+- **New, the song in the small notch:** when a new song starts in Spotify, the small notch gets wider for 4 seconds and shows the cover, the song and the artist. Then it is small again, and the small cover stays while the music plays.
+- During your task, or when Claude works, your step or the work of Claude stays, and only the small cover changes. To turn off the song, use "Show the song of Spotify" in the settings.

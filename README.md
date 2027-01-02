@@ -63,6 +63,8 @@ Press **Ctrl + Alt + A**. Notch gives your question to Claude Code on this compu
 ## Spotify
 Open the Spotify app on this computer and play a song. The notch shows the song, the artist and the cover, with back, play, pause and next. Click the song to open Spotify.
 
+When a new song starts, the small notch gets wider for 4 seconds and shows its name. Then only the small cover stays. During your task, or when Claude works, only the cover changes.
+
 Notch asks Windows for the song, so you do not sign in, and a free account works too. Nothing goes to the internet. It works only for the Spotify app on this computer, not for the Spotify website or your phone. You can turn it off in the settings of the notch.
 
 ## Settings

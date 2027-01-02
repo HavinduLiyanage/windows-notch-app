@@ -221,7 +221,11 @@ Check 'the song of a real media app shows' $ok "$(Words) / player: $(Player) / l
 Mouse $mid 10; Start-Sleep 1; Press 'Pause the music'; $ok = Until 8 { (Player) -match 'pause' }; Check 'the notch can pause the music' $ok (Player)
 Press 'Next song'; $ok = Until 8 { (Words) -match 'Second song' }; Shot '25-next'; Check 'the notch can go to the next song' $ok "$(Words) / $(Player)"
 # A new song while the notch is small: its name for 4 seconds, then small again. The player changes the song when this file exists.
-Press 'Play the music'; $null = Until 8 { (Player) -match 'pause.* play' }; Mouse $mid 600 -click; Start-Sleep 5; $before = Words
+# First the work of Claude ends, because it stays in front of the song.
+Press 'Play the music'; $null = Until 8 { (Player) -match 'pause.* play' }; Mouse $mid 600 -click; Start-Sleep 1
+$s = Get-Content $settings -Raw | ConvertFrom-Json
+AsClaude (@($s.hooks.Stop | ForEach-Object { $_.hooks } | Where-Object { $_.command -match 'notch-event' })[0].command) (@{ session_id = 's2'; cwd = 'C:\x\client-website'; hook_event_name = 'Stop'; transcript_path = "$work\s2.jsonl" } | ConvertTo-Json -Compress)
+Start-Sleep 2; $null = Until 30 { (Words) -notmatch 'finished|Editing|working' }; Start-Sleep 1; $before = Words
 New-Item out\next-song -ItemType File -Force | Out-Null; $ok = Until 8 { (Words) -match 'Third song' }; Start-Sleep -Milliseconds 700; $wide = Dark ($mid - 150) 20; Shot '26-look'
 Mouse ($mid - 150) 10; Start-Sleep 1; $still = (Words) -notmatch 'Quick note'; Mouse $mid 600
 Check 'the small notch shows a new song' ($ok -and $wide -and $still -and $before -notmatch 'song') "before: $before / ok $ok, wide $wide, not open under the mouse $still / $(Words) / $(Player)"

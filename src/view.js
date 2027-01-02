@@ -18,16 +18,16 @@ const stepWords = (j) => (j.steps.length ? (j.at2 < 0 ? `${j.steps.length} of ${
 // ---- Small
 function small() {
   const w = S.work, rest = w.mode === 'break', job = jobs().find((j) => j.state === 'needs' || j.state === 'working'), timing = rest || active(), alone = job && !timing;
-  const label = rest ? (w.over ? 'Break is over' : 'Break') : active() ? w.task.steps[Math.min(w.task.at, w.task.steps.length - 1)].name : alone ? (job.state === 'needs' ? 'Claude needs you' : job.steps.length ? `Claude, step ${stepWords(job)}` : 'Claude is working') :
+  const label = rest ? (w.over ? 'Break is over' : 'Break') : active() ? w.task.steps[Math.min(w.task.at, w.task.steps.length - 1)].name : alone ? (job.state === 'needs' ? 'Claude needs you' : job.doing || (job.steps.length ? `Claude, step ${stepWords(job)}` : 'Claude is working')) :
     S.usage.session.state === 'live' ? percent() : S.usage.session.state === 'reset' ? 'New' : new Date().toLocaleDateString('en-US', { weekday: 'short', day: 'numeric' });
-  const mark = S.dot && !alone ? `<i class="signal ${TONE[S.dot]}"></i>` : timing && job ? dot(job) : '';
+  const mark = S.dot && !alone ? `<i class="signal ${TONE[S.dot]}"></i>` : timing && job ? dot(job) : S.song?.playing && !alone ? bars : '';
   return [timing ? 316 : alone ? 250 : 188, `<div class="compact row">${alone ? dot(job) : timing ? img : rings(17)}<span class="clip grow">${clean(label)}</span>${timing ? `<span data-timer class="${rest ? 'green' : 'accent'}"></span>` : ''}${mark}<span class="time" data-clock></span></div>`];
 }
 
 // ---- Alerts
 const ALERTS = {
-  needs: (a) => ['yellow', 'Claude needs you', a.folder, ['openClaude', 'Show', a.id]],
-  done: (a) => ['green', 'Claude has finished', a.folder, ['openClaude', 'Show', a.id]],
+  needs: (a) => ['yellow', 'Claude needs you', a.goal || a.folder, ['openClaude', 'Show', a.id]],
+  done: (a) => ['green', 'Claude has finished', a.goal || a.folder, ['openClaude', 'Show', a.id]],
   limit: (a) => ['red', `${a.left}% left in this limit`, `It resets at ${when(a.resetsAt * 1000)}`],
   battery: (a) => ['red', `Battery is at ${a.level}%`, 'Connect the charger'],
   update: (a) => ['blue', 'Update ready', `Notch ${a.version}`, ['install', 'Restart']],
@@ -54,7 +54,7 @@ function home() {
   return `<div class="hero">${momo(rest)}<div class="grow"><div class="tag">${ico(rest ? 'Coffee' : 'Headphones', 16)} ${tag}</div>
     ${btn(view[0], `<h1 class="clip">${clean(title)}</h1>${ico('ChevronDown', 17)}`, 'title', value(view[1] ?? ''))}<div class="row meta">${sub}</div></div>
     ${btn(act, ico(icon, 16) + label, 'primary start', value(v ?? ''))}</div>
-    <div class="twins">${nextEvent()}${claudeTile()}</div>${S.update?.state === 'ready' ? `<div class="note-row"><span class="grow">Notch ${clean(S.update.version)} is ready</span>${btn('install', 'Restart', 'soft short')}</div>` : ''}`;
+    <div class="twins">${nextEvent()}${claudeTile()}</div>${S.update?.state === 'ready' ? `<div class="note-row"><span class="grow">Notch ${clean(S.update.version)} is ready</span>${btn('install', 'Restart', 'soft short')}</div>` : ''}${player()}`;
 }
 function nextEvent() {
   const all = Object.values(S.calendars), m = S.meeting;
@@ -70,7 +70,18 @@ function claudeTile() {
   if (S.alerts !== 'on') return tile(S.connection === 'free' ? 'connect' : 'alertsOn', S.connection === 'free' ? 'Connect Claude Code' : 'Turn on Claude alerts', 'See what Claude does', spark);
   const j = S.jobs[0];
   if (!j) return tile('claude', 'Claude Code', 'No work yet', spark);
-  return tile('claude', say(j), j.state === 'working' ? [stepWords(j), j.doing || j.folder].filter(Boolean).join(', ') : j.goal || j.folder, dot(j));
+  // Your request is the title, because that is the work. Below it: what Claude does for it now.
+  if (j.state === 'working') return tile('claude', j.goal || 'Claude is working', [stepWords(j), j.doing || (j.goal ? 'Claude is working' : j.folder)].filter(Boolean).join(', '), dot(j));
+  return tile('claude', say(j), j.goal || j.folder, dot(j));
+}
+// The song of Spotify. Only when the Spotify app is open.
+const bars = '<i class="bars" aria-label="Music plays"><i></i><i></i><i></i></i>';
+function player() {
+  const s = S.song;
+  if (!s) return '';
+  const cover = s.cover ? `<img class="cover" alt="" draggable="false" src="${clean(s.cover)}">` : `<span class="cover">${ico('Music', 17)}</span>`;
+  return `<div class="song">${btn('openMusic', `${cover}<span class="grow"><b class="clip">${clean(s.title)}</b><small class="clip">${clean(s.artist || 'Spotify')}</small></span>`, 'grow left', 'aria-label="Open Spotify" title="Open Spotify"')}${s.playing ? bars : ''}
+    ${btn('song', ico('SkipBack', 17), 'icon', 'data-value="back" aria-label="Song before" title="Song before"')}${btn('song', ico(s.playing ? 'Pause' : 'Play', 17), 'icon', `data-value="toggle" aria-label="${s.playing ? 'Pause the music' : 'Play the music'}" title="${s.playing ? 'Pause' : 'Play'}"`)}${btn('song', ico('SkipForward', 17), 'icon', 'data-value="next" aria-label="Next song" title="Next song"')}</div>`;
 }
 const nav = () => `<nav aria-label="Shortcuts" class="tabs">${btn('today', ico('CalendarDays') + 'Today', '')}${btn('openNote', ico('SquarePen') + 'Quick note', '')}${btn('openAsk', claudeMark + (S.talk.running ? 'Claude is thinking' : 'Ask Claude'), '')}</nav>`;
 
@@ -101,7 +112,7 @@ function map() {
     (t.goal ? `<div class="small goal two">Finish line: ${clean(t.goal)}</div>` : '') + track(t.steps.map((s, i) => ({ name: s.name, done: i < t.at })), t.at, true) +
     `<div class="unit work"><div class="grow"><b class="accent">Step ${t.at + 1}. ${clean(step.name)}</b><small class="two">${clean(w.tip || step.how || 'Do only this step now')}</small></div>
     <div class="digits"><div class="timer" data-timer></div><small data-budget></small></div>${ib('pause', paused ? 'Play' : 'Pause', paused ? 'Go on' : 'Pause')}</div>
-    <div class="actions">${btn('help', ico('CircleHelp', 16) + 'I am stuck')}${btn('rest', ico('Coffee', 16) + 'Take a break')}${btn('done', ico('Check', 16) + 'Step done', 'primary')}</div>`);
+    <div class="actions">${btn('help', ico('CircleHelp', 16) + 'I am stuck')}${btn('rest', ico('Coffee', 16) + 'Take a break')}${btn('done', ico('Check', 16) + 'Step done', 'primary')}</div>${player()}`);
 }
 function plan() {
   const t = S.work.list.find((x) => x.id === S.selected);
@@ -157,7 +168,7 @@ function usage() {
 function settings() {
   const p = S.prefs, toggle = (act, label, on, off) => `<div class="slot row"><span class="grow">${label}</span>${btn(act, '', 'switch', `role="switch" aria-label="${label}" aria-checked="${on}" ${off ? 'disabled' : ''}`)}</div>`;
   const u = S.update, words = { checking: 'Looking for updates', newest: `You have the newest version, ${S.version}`, loading: `Downloading version ${u?.version}`, failed: 'Could not look for updates', ready: `Version ${u?.version} is ready` };
-  return panel(heading('Settings', btn('home', 'Done', 'soft short')) + toggle('hover', 'Open when the mouse is on it', p.hover) + toggle('clock', '12-hour clock', !p.clock24) + toggle('corner', 'Claude usage in the corner of the screen', p.corner) + toggle('share', 'Hide when I share my screen', p.share) +
+  return panel(heading('Settings', btn('home', 'Done', 'soft short')) + toggle('hover', 'Open when the mouse is on it', p.hover) + toggle('clock', '12-hour clock', !p.clock24) + toggle('corner', 'Claude usage in the corner of the screen', p.corner) + toggle('share', 'Hide when I share my screen', p.share) + toggle('music', 'Show the song of Spotify', p.music) +
     toggle(S.planSetting === 'on' ? 'plan-off' : 'plan-on', 'Show the plan of Claude Code', S.planSetting === 'on', S.planSetting === 'unreadable' || S.alerts !== 'on') +
     `<div class="slot row"><span class="grow">Size when it is open</span><div class="segment">${p.scales.map((s) => btn('scale', `${Math.round(s * 100)}%`, s === p.zoom ? 'on' : '', value(s))).join('')}</div></div>
     <div class="slot row"><span class="grow">Break length</span><div class="segment">${[5, 10, 15].map((m) => btn('restLength', `${m} min`, m === p.rest ? 'on' : '', value(m))).join('')}</div></div>

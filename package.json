@@ -1,7 +1,7 @@
 {
   "name": "notch",
   "productName": "Notch",
-  "version": "4.1.0",
+  "version": "4.3.0",
   "description": "A small notch for Windows that helps you work: your day, one step at a time, the plan of Claude Code, quick notes and Ask Claude",
   "author": "HavinduLiyanage",
   "private": true,

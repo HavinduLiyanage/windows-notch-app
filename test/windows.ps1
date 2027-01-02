@@ -190,6 +190,8 @@ Press 'Back to work'; Press 'Step done'; $t = Words; Check 'the task can be fini
 Mouse $mid 600 -click; Start-Sleep 2
 
 # The plan of Claude Code
+$work = Join-Path (Split-Path $settings) 'projects\test'; New-Item -ItemType Directory $work -Force | Out-Null
+[IO.File]::WriteAllText("$work\s2.jsonl", '{"type":"user","message":{"role":"user","content":"Fix the menu"}}' + "`n" + '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Edit","input":{"file_path":"C:/x/menu.js"}}]}}' + "`n")
 $before = Get-Content $settings -Raw | ConvertFrom-Json | ConvertTo-Json -Compress -Depth 8
 Mouse $mid 10; Start-Sleep 2; Set-Content out\used.txt '38'; Press 'Connect Claude Code'; $ok = Until 15 { (Words) -match '62% left now' }; Shot '21-usage'; Check 'the usage comes without a terminal' ($ok -and (Words) -match '80% left this week') (Words); Set-Content out\used.txt '51'; Press 'Settings'; Press '100%'; $big = Dark ($mid - 295) 100; Press '90%'; Start-Sleep 1; Check 'the size can be changed' ($big -and -not (Dark ($mid - 295) 100) -and (Dark ($mid - 266) 90)); Press 'Show the plan of Claude Code'; Shot '21-settings'
 $s = Get-Content $settings -Raw | ConvertFrom-Json; $plan = $s.hooks.PostToolUse[0].hooks[0].command
@@ -198,8 +200,9 @@ AsClaude $plan '{"session_id":"s2","cwd":"C:\\x\\client-website","hook_event_nam
 AsClaude $plan '{"session_id":"s2","cwd":"C:\\x\\client-website","hook_event_name":"PostToolUse","tool_name":"TaskCreate","tool_input":{"subject":"Find the problem"},"tool_response":{"task":{"id":"1"}}}'
 AsClaude $plan '{"session_id":"s2","cwd":"C:\\x\\client-website","hook_event_name":"PostToolUse","tool_name":"TaskCreate","tool_input":{"subject":"Repair the menu"},"tool_response":{"task":{"id":"2"}}}'
 AsClaude $plan '{"session_id":"s2","cwd":"C:\\x\\client-website","hook_event_name":"PostToolUse","tool_name":"TaskUpdate","tool_input":{"taskId":"1","status":"completed"},"tool_response":{}}'
-AsClaude (@($s.hooks.UserPromptSubmit | ForEach-Object { $_.hooks } | Where-Object { $_.command -match 'notch-event' })[0].command) '{"session_id":"s2","cwd":"C:\\x\\client-website","hook_event_name":"UserPromptSubmit"}'
-Start-Sleep 3; Press 'Home'; Press 'Claude is working'; Shot '22-claude'; $t = Words
+AsClaude (@($s.hooks.UserPromptSubmit | ForEach-Object { $_.hooks } | Where-Object { $_.command -match 'notch-event' })[0].command) (@{ session_id = 's2'; cwd = 'C:\x\client-website'; hook_event_name = 'UserPromptSubmit'; transcript_path = "$work\s2.jsonl" } | ConvertTo-Json -Compress)
+Start-Sleep 3; Press 'Home'; $t = Words; Check 'the notch shows what Claude works on' ($t -match 'Fix the menu' -and $t -match 'Editing menu.js') $t
+Press 'Fix the menu'; Shot '22-claude'; $t = Words
 Check 'the plan of Claude shows' ($t -match 'Fix the menu' -and $t -match 'Find the problem' -and $t -match 'Repair the menu') $t
 Press 'Settings'; Press 'Show the plan of Claude Code'; $j = Get-Content $settings -Raw
 Check 'the plan can be turned off' ($j -notmatch 'notch-plan|TODO_TOOLS' -and $j -match 'notch-event') $j
@@ -210,6 +213,16 @@ Mouse $mid 600 -click; Start-Sleep 1; Mouse $mid 10; Start-Sleep 2; $ok = Until 
 Keys @(0x11, 0x12, 0x41); Start-Sleep 2; [System.Windows.Forms.SendKeys]::SendWait('What is a hook?{ENTER}'); Start-Sleep 6; Shot '24-answer'
 Press 'Open in terminal'; $term = Until 20 { Test-Path out\terminal.txt }
 Check 'Open in terminal continues the talk' ($term -and (Get-Content out\terminal.txt -Raw) -match '^--resume 0f8fad5b-d9cb-469f-a165-70867728950e\s*$') (Get-Content out\terminal.txt -Raw -ErrorAction SilentlyContinue)
+# A real media app. The notch must show its song and press its buttons through Windows.
+Mouse $mid 600 -click; Start-Process node_modules\electron\dist\electron.exe -ArgumentList 'test/player.js'; Start-Sleep 8; Mouse $mid 600 -click; Start-Sleep 1; Mouse $mid 10; Start-Sleep 2
+$ok = Until 30 { (Words) -match 'Morning light' }; Shot '25-music'
+function Player { (Get-Content out\player.txt -Raw -ErrorAction SilentlyContinue) -replace '\s+', ' ' }
+Check 'the song of a real media app shows' $ok "$(Words) / player: $(Player) / log: $((Get-Content $log3 | Select-Object -Last 4) -join ' ')"
+Mouse $mid 10; Start-Sleep 1; Press 'Pause the music'; $ok = Until 8 { (Player) -match 'pause' }; Check 'the notch can pause the music' $ok (Player)
+Press 'Next song'; $ok = Until 8 { (Words) -match 'Second song' }; Shot '25-next'; Check 'the notch can go to the next song' $ok "$(Words) / $(Player)"
+$ms = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -match 'notch-music' }; Say "music script: $($ms.Count) running, $([math]::Round(($ms | Measure-Object WorkingSetSize -Sum).Sum / 1MB)) MB, processor $([math]::Round(($ms | ForEach-Object { ($_.UserModeTime + $_.KernelModeTime) / 1e7 } | Measure-Object -Sum).Sum, 1)) s"
+Get-Process electron -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 5
+$left = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -match 'notch-music' }); Check 'the music script stops with the notch' ($left.Count -eq 0)
 Get-Process electron -ErrorAction SilentlyContinue | Stop-Process -Force
 Say '--- example log'; Get-Content $log3 | ForEach-Object { Say $_ }; Remove-Item out\example -Recurse -Force -ErrorAction SilentlyContinue
 

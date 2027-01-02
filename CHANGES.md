@@ -1,2 +1,2 @@
-- **Claude usage without a terminal:** the numbers now update every 5 minutes, and when you open the notch. They include the Claude app, the website and your phone.
-- **Claude app:** the alerts now know when you answered Claude in the Code tab of the Claude app, or when Claude still works on a long task.
+- **New, Spotify:** when the Spotify app is open on your computer, the notch shows the song, the artist and the cover, with back, play, pause and next. You do not need to sign in. You can turn it off in the settings of the notch.
+- **Better, Claude:** the notch shows your request and what Claude Code does for it right now, for example "Editing menu.js". The small notch shows it too. Before, you had to turn on the plan for this.

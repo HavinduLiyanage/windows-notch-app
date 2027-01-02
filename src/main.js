@@ -12,6 +12,7 @@ const calendar = require('./calendar');
 const claudeAsk = require('./ask');
 const plan = require('./plan');
 const limits = require('./limits');
+const { Music } = require('./music');
 const { Work, dayOf } = require('./work');
 const { inside, Hover, BatteryAlert, limitAlert, windowX } = require('./rules');
 
@@ -31,7 +32,7 @@ const file = (name) => path.join(dir, name);
 const claudeHome = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), claudeSettings = path.join(claudeHome, 'settings.json');
 const obsidianFile = path.join(app.getPath('appData'), 'obsidian', 'obsidian.json');
 
-const defaults = { clock24: true, position: 'centre', hideFromShare: true, known: {}, toldLimit: null, sessions: {}, notesFolder: null, version: null, shortcut: SHORTCUTS.note[0], askShortcut: SHORTCUTS.ask[0], calendars: {}, hover: true, corner: false, scale: 0.9, rest: 5, work: null, beat: 0 };
+const defaults = { clock24: true, position: 'centre', hideFromShare: true, known: {}, toldLimit: null, sessions: {}, notesFolder: null, version: null, shortcut: SHORTCUTS.note[0], askShortcut: SHORTCUTS.ask[0], calendars: {}, hover: true, corner: false, music: true, scale: 0.9, rest: 5, work: null, beat: 0 };
 let store = defaults, win, panel, ring, tray, work = new Work(), mode = 'rest', battery = null, connection = 'free', alerts = 'off', planSetting = 'off', message = '';
 let quitting = false, started = false, alertTimer, alertNow = null, waiting = [], unseen = null, pinnedUntil = 0, busy = false, typingIn = null, shortcutOk = {}, firstRun = false, updater = null, updateTold = null;
 const found = { google: null, outlook: null }, calendarInfo = {}, toldMeetings = new Set(), toldTasks = new Set(), claudeWindows = new Map();
@@ -77,8 +78,10 @@ function signs() {
 const all = () => calendar.join([found.google || [], found.outlook || []]);
 function claudeJobs() {
   if (alerts !== 'on') return [];
-  return activity.jobs(store.sessions, signs(), Date.now()).filter((j, i) => !i || j.state !== 'quiet').slice(0, 9).map(({ path: file, ...j }) => ({
-    ...j, at2: plan.current(j.steps), doing: j.state === 'working' && planSetting === 'on' ? plan.doing(file, path.join(claudeHome, 'projects')) : null }));
+  return activity.jobs(store.sessions, signs(), Date.now()).filter((j, i) => !i || j.state !== 'quiet').slice(0, 9).map(({ path: file, ...j }) => {
+    const now = plan.look(file, path.join(claudeHome, 'projects'));
+    return { ...j, at2: plan.current(j.steps), goal: now.request && !j.steps.length ? now.request : j.goal || now.request || '', doing: j.state === 'working' ? now.doing : null };
+  });
 }
 function send() {
   if (!win || win.isDestroyed()) return;
@@ -86,8 +89,8 @@ function send() {
   if (unseen === 'needs' && jobs[0]?.state !== 'needs') unseen = null;
   const state = {
     mode, page, selected, job: jobAt, jobs, help: { block: help.block, busy: help.busy, text: help.text, ok: help.ok }, notice, message,
-    prefs: { clock24: store.clock24, hover: store.hover, corner: store.corner, share: store.hideFromShare, rest: store.rest, zoom: zoom(), scales: SCALES },
-    battery, connection, alerts, planSetting, alert: alertNow, dot: jobs[0]?.state === 'needs' ? 'needs' : unseen,
+    prefs: { clock24: store.clock24, hover: store.hover, corner: store.corner, music: store.music, share: store.hideFromShare, rest: store.rest, zoom: zoom(), scales: SCALES },
+    song: music?.song || null, battery, connection, alerts, planSetting, alert: alertNow, dot: jobs[0]?.state === 'needs' ? 'needs' : unseen,
     shortcut: shortcutOk.note ? store.shortcut.replaceAll('+', ' + ') : '', askShortcut: shortcutOk.ask ? store.askShortcut.replaceAll('+', ' + ') : '',
     work: work.view(now),
     agenda: events.filter((e) => !e.plan && (e.allDay ? e.start <= now && e.end > now : dayOf(e.start) === dayOf(now))).map(({ id, title, start, end, allDay, join }) => ({ id, title, start, end, allDay, join })),
@@ -262,7 +265,7 @@ function readEvents() {
       // You sent this message a moment ago, so the window in front is the window of Claude Code.
       if (event.event === 'UserPromptSubmit' && Date.now() - event.time < 4000 && !PANELS.includes(mode)) claudeWindows.set(event.session, foreground.current());
       store.sessions = result.sessions;
-      if (result.alert) news.push({ ...result.alert, id: event.session });
+      if (result.alert) news.push({ ...result.alert, id: event.session, goal: claudeJobs().find((j) => j.id === event.session)?.goal || '' });
       if (event.event === 'Stop') setTimeout(() => askLimits(true), 2000);
     } catch (error) { log('event: ' + error.message); }
     try { fs.unlinkSync(full); } catch (error) { log('event file: ' + error.message); }
@@ -634,6 +637,12 @@ function setRing() {
   } else if (!store.corner && ring) { ring.destroy(); ring = null; }
 }
 
+// ---- Spotify
+let music = null;
+function setMusic() {
+  music ||= new Music({ dir, onChange: () => send(), log: (t) => log('music: ' + t), picture: (bytes) => { const p = nativeImage.createFromBuffer(bytes); return p.isEmpty() ? '' : 'data:image/jpeg;base64,' + p.resize({ width: 96, height: 96, quality: 'good' }).toJPEG(85).toString('base64'); } });
+  if (store.music) music.start(); else music.stop();
+}
 // The uninstaller runs this.
 if (process.argv.includes('--clean-up')) {
   attempt('clean-up', () => claude.planOff(claudeSettings, dir));
@@ -645,7 +654,7 @@ if (process.argv.includes('--clean-up')) {
 else {
   app.on('second-instance', () => { if (win) { win.showInactive(); pinnedUntil = Date.now() + 4000; show(mainPage()); drawTray(); } });
   app.on('window-all-closed', () => app.quit());
-  app.on('before-quit', () => { quitting = true; work.sleep(Date.now()); saveWork(); });
+  app.on('before-quit', () => { quitting = true; music?.stop(); work.sleep(Date.now()); saveWork(); });
   app.on('will-quit', () => { globalShortcut.unregisterAll(); talk.running?.stop(); help.job?.stop(); });
 
   ipcMain.on('ready', () => {
@@ -685,7 +694,8 @@ else {
     openNote: () => openPanel('note'), openAsk: () => openPanel('ask'), openAdd: () => openPanel('add'), openCalendar: () => openPanel('calendar'), closePanel,
     closeAlert: () => { if (mode === 'alert') setMode('rest'); }, join: joinMeeting, install: () => updater?.install(),
     connect, alertsOn, 'plan-on': () => setPlan(true), 'plan-off': () => setPlan(false),
-    hover: () => pref({ hover: !store.hover }), clock: () => pref({ clock24: !store.clock24 }), corner: () => { pref({ corner: !store.corner }); setRing(); }, scale: (s) => { if (SCALES.includes(Number(s))) pref({ scale: Number(s) }); }, restLength: (m) => pref({ rest: [5, 10, 15].includes(Number(m)) ? Number(m) : 5 }),
+    hover: () => pref({ hover: !store.hover }), clock: () => pref({ clock24: !store.clock24 }), corner: () => { pref({ corner: !store.corner }); setRing(); }, music: () => { pref({ music: !store.music }); setMusic(); }, song: (name) => music?.press(name), openMusic: () => shell.openExternal('spotify:').catch(() => {}),
+    scale: (s) => { if (SCALES.includes(Number(s))) pref({ scale: Number(s) }); }, restLength: (m) => pref({ rest: [5, 10, 15].includes(Number(m)) ? Number(m) : 5 }),
     share: () => { pref({ hideFromShare: !store.hideFromShare }); for (const w of [win, panel, ring]) w?.setContentProtection(store.hideFromShare); },
     askText: ask, askStop: () => talk.running?.stop(), askNew: newTalk, askCopy: () => { clipboard.writeText(talk.answer); say('Copied'); },
     askTerminal: async () => { if (await claudeAsk.terminal(talk.session, app.getPath('home'))) setMode('rest'); },
@@ -729,6 +739,7 @@ else {
     setInterval(readEvents, 400);
     setInterval(readUsage, 2000);
     setInterval(askLimits, 30000);
+    setMusic();
     setTimeout(askLimits, 4000);
     setInterval(send, 15000);
     setInterval(meetingAlert, 15000);

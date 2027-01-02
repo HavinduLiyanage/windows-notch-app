@@ -89,20 +89,43 @@ function changed(file, home) {
   const full = sessionFile(file, home);
   try { return full ? fs.statSync(full).mtimeMs : 0; } catch { return 0; }
 }
-const seen = new Map();
-function doing(file, home) {
+// Your last message in the session. Commands, results of tools and notes of Claude Code itself are not messages.
+function request(entry) {
+  if (entry?.type === 'last-prompt') return wordsOf(entry.lastPrompt);
+  if (entry?.type !== 'user' || entry.isMeta || entry.isSidechain || entry.toolUseResult) return null;
+  const c = entry.message?.content;
+  return wordsOf(typeof c === 'string' ? c : Array.isArray(c) && !c.some((p) => p?.type === 'tool_result') ? c.filter((p) => p?.type === 'text').map((p) => p.text).join(' ') : '');
+}
+function wordsOf(text) {
+  const t = String(text || '').replace(/<(system-reminder|ide_[a-z_]+)>[\s\S]*?<\/\1>/g, ' ').trim();
+  return !t || /^(<|\[Request interrupted|Caveat:|This session is being continued)/.test(t) ? null : short(t, 160);
+}
+// What you asked, and what Claude does now. It reads only the new end of the file, keeps it only in memory and saves nothing.
+const FIRST = 2 * 1048576, seen = new Map();
+function look(file, home) {
+  const nothing = { request: null, doing: null };
   try {
     const full = sessionFile(file, home);
-    if (!full) return null;
-    const { mtimeMs, size } = fs.statSync(full), key = mtimeMs + '|' + size, old = seen.get(full);
-    if (old?.key === key) return old.text;
-    const length = Math.min(size, 131072), part = Buffer.alloc(length), handle = fs.openSync(full, 'r');
-    try { fs.readSync(handle, part, 0, length, size - length); } finally { fs.closeSync(handle); }
-    const text = lastAction(part.toString('utf8'));
+    if (!full) return nothing;
+    const { size } = fs.statSync(full);
+    let old = seen.get(full);
+    if (old && size < old.end) old = null; // a new file with the same name
+    if (old && size === old.end) return old;
+    const from = Math.max(old ? old.end : 0, size - FIRST), part = Buffer.alloc(size - from), handle = fs.openSync(full, 'r');
+    try { fs.readSync(handle, part, 0, part.length, from); } finally { fs.closeSync(handle); }
+    const cut = part.lastIndexOf(10) + 1, next = { request: old?.request || null, doing: old?.doing || null, end: from + cut };
+    for (const line of part.toString('utf8', 0, cut).split('\n')) {
+      if (!/"(assistant|user|last-prompt)"/.test(line)) continue;
+      let entry; try { entry = JSON.parse(line); } catch { continue; }
+      const asked = request(entry);
+      if (asked && asked !== next.request) { next.request = asked; next.doing = null; } // new work: no action yet
+      else if (entry.type === 'assistant') next.doing = lastAction(line) || next.doing;
+    }
     if (seen.size > 40) seen.clear();
-    seen.set(full, { key, text });
-    return text;
-  } catch { return null; }
+    seen.set(full, next);
+    return next;
+  } catch { return nothing; }
 }
+const doing = (file, home) => look(file, home).doing;
 
-module.exports = { changed, apply, current, lastAction, doing };
+module.exports = { changed, look, apply, current, lastAction, doing };

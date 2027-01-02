@@ -22,6 +22,9 @@ Your settings, tasks, usage numbers, Claude Code activity and notes stay on your
 
 Alerts add hooks (small commands that Claude Code runs) to `.claude\settings.json`. Your own hooks stay. The hooks save the event type, the session id, the folder name and the place of the session file. They do not save your messages. They work for Claude Code on this computer: in the terminal and in the Code tab of the Claude app. Notch cannot see normal chats or cloud sessions.
 
+## What Claude works on
+While Claude Code works, the notch shows your request and the last action of Claude, for example "Editing menu.js". Notch reads this from the session file of Claude Code on your computer. It keeps it only in memory and does not save it.
+
 ## The plan of Claude Code
 In the settings of the notch, turn on **Show the plan of Claude Code**, then close Claude Code and open it again. The notch shows the steps of Claude, the step that it does now, and how long it takes. Claude makes a plan only for bigger work.
 
@@ -56,6 +59,11 @@ Notch reads the calendars every 5 minutes. Cancelled and declined meetings do no
 
 ## Ask Claude
 Press **Ctrl + Alt + A**. Notch gives your question to Claude Code on this computer, so it uses your Claude plan. Claude sees your plan for today and can search the web, but it cannot open or change your files. **Open in terminal** continues the talk in Claude Code.
+
+## Spotify
+Open the Spotify app on this computer and play a song. The notch shows the song, the artist and the cover, with back, play, pause and next. Click the song to open Spotify.
+
+Notch asks Windows for the song, so you do not sign in, and a free account works too. Nothing goes to the internet. It works only for the Spotify app on this computer, not for the Spotify website or your phone. You can turn it off in the settings of the notch.
 
 ## Settings
 Open the notch and click the gear. There you can choose the size of the open notch, from 80% to 100%. **More settings** has the rest: shortcuts, position, notes folder and start with Windows. You can also right-click the Notch icon near the Windows clock.

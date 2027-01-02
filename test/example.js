@@ -12,5 +12,6 @@ const event = (id, title, minutes, length, more = '') => `BEGIN:VEVENT\r\nUID:${
 const review = event('2', 'Monthly site review', 10, 45, 'LOCATION:Microsoft Teams Meeting\r\nDESCRIPTION:Join https://teams.microsoft.com/l/meetup-join/19%3aabc/0\r\n');
 app.whenReady().then(() => session.fromPartition('calendars').protocol.handle('https', (request) => new Response(
   `BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${request.url.includes('google') ? event('1', 'Call with designer', 190, 30) + event('3', 'Client proposal', 60, 50, 'DESCRIPTION:Goal: Send it by 16:00\\n- Collect facts (20 min): Find the prices\\n- Write draft (30 min)\r\n') : review}END:VCALENDAR\r\n`)));
+require('../src/music').app = 'electron'; // the test has no Spotify, but a small media app of its own
 require('./find.js');
 require('../src/main.js');

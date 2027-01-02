@@ -221,15 +221,17 @@ Check 'the song of a real media app shows' $ok "$(Words) / player: $(Player) / l
 Mouse $mid 10; Start-Sleep 1; Press 'Pause the music'; $ok = Until 8 { (Player) -match 'pause' }; Check 'the notch can pause the music' $ok (Player)
 Press 'Next song'; $ok = Until 8 { (Words) -match 'Second song' }; Shot '25-next'; Check 'the notch can go to the next song' $ok "$(Words) / $(Player)"
 # A new song while the notch is small: its name for 4 seconds, then small again. The player changes the song when this file exists.
+# The small notch is 10% see-through, so it is not full black.
+function Sum($x, $y) { $c = Pixel $x $y; $c.R + $c.G + $c.B }
 # First the work of Claude ends, because it stays in front of the song.
 Press 'Play the music'; $null = Until 8 { (Player) -match 'pause.* play' }; Mouse $mid 600 -click; Start-Sleep 1
 $s = Get-Content $settings -Raw | ConvertFrom-Json
 AsClaude (@($s.hooks.Stop | ForEach-Object { $_.hooks } | Where-Object { $_.command -match 'notch-event' })[0].command) (@{ session_id = 's2'; cwd = 'C:\x\client-website'; hook_event_name = 'Stop'; transcript_path = "$work\s2.jsonl" } | ConvertTo-Json -Compress)
-Start-Sleep 2; $null = Until 30 { (Words) -notmatch 'finished|Editing|working' }; Start-Sleep 1; $before = Words
-New-Item out\next-song -ItemType File -Force | Out-Null; $ok = Until 8 { (Words) -match 'Third song' }; Start-Sleep -Milliseconds 700; $wide = Dark ($mid - 150) 20; Shot '26-look'
+Start-Sleep 2; $null = Until 30 { (Words) -notmatch 'finished|Editing|working' }; Start-Sleep 1; $before = Words; $free = Sum ($mid - 150) 20
+New-Item out\next-song -ItemType File -Force | Out-Null; $ok = Until 8 { (Words) -match 'Third song' }; Start-Sleep -Milliseconds 700; $dark = Sum ($mid - 150) 20; $wide = $dark -lt 200 -and $free -gt 300; $sizes = (Web 'seen') -split "`n" | Where-Object { $_ -match 'size rest' } | Select-Object -Last 1; Shot '26-look'
 Mouse ($mid - 150) 10; Start-Sleep 1; $still = (Words) -notmatch 'Quick note'; Mouse $mid 600
-Check 'the small notch shows a new song' ($ok -and $wide -and $still -and $before -notmatch 'song') "before: $before / ok $ok, wide $wide, not open under the mouse $still / $(Words) / $(Player)"
-$ok = Until 8 { (Words) -notmatch 'Third song' }; Start-Sleep 1; $wide = Dark ($mid - 150) 20; Shot '27-calm'; Check 'the notch is small again after the new song' ($ok -and -not $wide) "$(Words) / wide $wide"
+Check 'the small notch shows a new song' ($ok -and $wide -and $sizes -match ' 330x32' -and $still -and $before -notmatch 'song') "before: $before / ok $ok, wide $wide, colour $free then $dark, $sizes, not open under the mouse $still / $(Words) / $(Player)"
+$ok = Until 8 { (Words) -notmatch 'Third song' }; Start-Sleep 1; $wide = (Sum ($mid - 150) 20) -lt 200; $sizes = (Web 'seen') -split "`n" | Where-Object { $_ -match 'size rest' } | Select-Object -Last 1; Shot '27-calm'; Check 'the notch is small again after the new song' ($ok -and -not $wide -and $sizes -match ' 188x32') "$(Words) / wide $wide, $sizes"
 $ms = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -match 'notch-music' }; Say "music script: $($ms.Count) running, $([math]::Round(($ms | Measure-Object WorkingSetSize -Sum).Sum / 1MB)) MB, processor $([math]::Round(($ms | ForEach-Object { ($_.UserModeTime + $_.KernelModeTime) / 1e7 } | Measure-Object -Sum).Sum, 1)) s"
 Get-Process electron -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 5
 $left = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -match 'notch-music' }); Check 'the music script stops with the notch' ($left.Count -eq 0)
